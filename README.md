@@ -1,5 +1,20 @@
 # AIOps Artisan · 智能运维平台
 
+[![CI](https://github.com/aiops-art/aiops-artisan/actions/workflows/ci.yml/badge.svg)](https://github.com/aiops-art/aiops-artisan/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/aiops-art/aiops-artisan)](https://github.com/aiops-art/aiops-artisan/releases)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](https://www.python.org/)
+
+**开源 AIOps 参考实现：告警聚合 → 根因判断 → 审批执行 → 复盘沉淀，全部可审计、可自部署（Apache-2.0）。**
+
+在线体验（只读 viewer 角色，无需注册）：<https://ai.aiops.art>
+
+```bash
+git clone https://github.com/aiops-art/aiops-artisan.git && cd aiops-artisan
+python3 -m venv .venv && source .venv/bin/activate && pip install -r backend/requirements.txt
+cd backend && uvicorn app.main:app --host 127.0.0.1 --port 8081   # 打开 http://127.0.0.1:8081
+```
+
 一个把「资产纳管 → 告警聚合 → 根因判断 → 处置审批 → 外部执行 → 复盘沉淀」串成闭环的 AIOps 开源参考实现。
 
 单进程 Python 后端（SQLite / PostgreSQL + Alembic 迁移）+ 原生 JS 单页前端，一条命令启动。规则优先、模型可选；平台不保存生产凭据、不直连生产执行，所有动作走「白名单 + 预检 + 审批 + 外部执行通道 + 审计」。
