@@ -533,6 +533,11 @@ def run_report(db: Session, kind: str, target_id: str | None = None,
         result = generate_incident_fault(db, incident, prompt=params.get("prompt"))
         target_type = "incident"
         target_id = str(incident.id)
+    elif kind in ("noise_audit", "slo_review", "capacity_outlook"):
+        from app.services import report_templates
+        result = report_templates.generate_template(db, kind, params)
+        target_type = "none"
+        target_id = ""
     else:
         raise ValueError("unknown report type")
 

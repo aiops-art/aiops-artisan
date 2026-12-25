@@ -9,7 +9,7 @@ import yaml
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.security import audit
+from app.core.security import audit, ROLE_LEVELS, CURRENT_ROLE
 from app.models.models import Evidence, Incident, OpsRun
 from app.services import executor_service, notifier, risk_approval
 
@@ -61,6 +61,33 @@ def _validate_params(template: dict, params: dict | None) -> dict:
     return out
 
 
+def risk_level(tpl: dict) -> str:
+    """R0=只读低风险, R1=可控写(中/低写), R2=高危/破坏性."""
+    risk = str(tpl.get("risk") or "medium").lower()
+    readonly = bool(tpl.get("readonly", False))
+    if readonly and risk in ("low", "medium"):
+        return "R0"
+    if risk == "high":
+        return "R2"
+    return "R1"
+
+
+def _enforce_gate(tpl: dict, *, incident_id: int | None, actor_role: str, dry_run: bool) -> list[dict]:
+    level = risk_level(tpl)
+    checks = [{"name": "risk_level", "status": "pass", "detail": f"执行分级 {level} (risk={tpl.get('risk')} readonly={bool(tpl.get('readonly'))})"}]
+    readonly = bool(tpl.get("readonly", False))
+    if level == "R2":
+        if not readonly and not incident_id:
+            raise ValueError("R2 高危写操作必须绑定 incident_id（事件关联）")
+        if ROLE_LEVELS.get(actor_role, 0) < ROLE_LEVELS["admin"]:
+            raise ValueError("R2 高危操作仅 admin 可发起")
+        checks.append({"name": "r2_gate", "status": "pass",
+                       "detail": ("R2 dry-run：仅预检/渲染，不执行" if dry_run else "R2 已满足：admin + 事件绑定 + 审批门禁 + 变更窗口检查")})
+    if level == "R1" and (not readonly):
+        checks.append({"name": "r1_gate", "status": "pass", "detail": "R1 写操作：审批/变更窗口门禁已启用" + ("" if incident_id else "（未绑定事件）")})
+    return checks
+
+
 def _precheck(template: dict, target: str, params: dict, rendered: str) -> dict:
     checks = [
         {"name": "template_whitelist", "status": "pass", "detail": f"命中白名单模板 {template.get('id')}（{template.get('type')}）"},
@@ -104,7 +131,7 @@ def _approval_text(run: OpsRun, approve_url: str, reject_url: str) -> tuple[str,
 
 
 def create_run(db: Session, template_id: str, target: str, params: dict | None,
-               requested_by: str, incident_id: int | None = None) -> OpsRun:
+               requested_by: str, incident_id: int | None = None, dry_run: bool = False) -> OpsRun:
     tpl = get_template(template_id)
     if not tpl:
         raise ValueError(f"未知指令模板：{template_id}（不在 ops_commands.yaml 白名单中）")
@@ -122,7 +149,13 @@ def create_run(db: Session, template_id: str, target: str, params: dict | None,
         rendered = str(tpl.get("id"))
     from app.services import change_window_service
     readonly = bool(tpl.get("readonly", False))
+    actor_role = CURRENT_ROLE.get() or ("admin" if not settings.auth_enabled else "viewer")
+    level = risk_level(tpl)
+    gate_checks = _enforce_gate(tpl, incident_id=incident_id, actor_role=actor_role, dry_run=dry_run)
     pre = _precheck(tpl, target, params, rendered)
+    pre["checks"].extend(gate_checks)
+    pre["risk_level"] = level
+    pre["dry_run"] = bool(dry_run)
     w_scope = str(params.get("service") or target)
     if readonly:
         pre["checks"].append({"name": "change_window", "status": "pass", "detail": "只读指令不受发布冻结/变更窗口限制"})
@@ -150,7 +183,16 @@ def create_run(db: Session, template_id: str, target: str, params: dict | None,
     db.flush()
     rid = run.id
     db.commit()  # 先提交释放 SQLite 写锁：audit / notify 走独立会话
-    audit("ops.run.create", str(rid), detail=f"template={run.template_id} target={run.target} risk={run.risk} by={run.requested_by}")
+    audit("ops.run.create", str(rid), detail=f"template={run.template_id} target={run.target} risk={run.risk} level={level} dry_run={dry_run} by={run.requested_by}",
+          before={"template": run.template_id, "target": run.target}, after={"risk": run.risk, "level": level, "incident_id": incident_id})
+
+    if dry_run:
+        run.status = "dry_run"
+        run.output = "[dry-run] 仅完成白名单/参数/分级门禁/变更窗口预检与命令渲染，未执行。"
+        run.finished_at = datetime.utcnow()
+        db.commit()
+        db.refresh(run)
+        return run
 
     if run.risk == "low":
         run.approved_by = run.requested_by
@@ -316,6 +358,12 @@ def approve_run(db: Session, run: OpsRun, approved_by: str, comment: str = "") -
         raise ValueError(f"当前状态 {run.status} 不能审批")
     if run.risk == "high":
         raise ValueError("高危指令必须走 IM 人工审批（签名链接）")
+    actor_role = CURRENT_ROLE.get() or ("admin" if not settings.auth_enabled else "viewer")
+    level = (run.precheck_result or {}).get("risk_level") or ("R2" if run.risk=="high" else ("R0" if run.readonly else "R1"))
+    if level == "R2" and ROLE_LEVELS.get(actor_role, 0) < ROLE_LEVELS["admin"]:
+        raise ValueError("R2 高危操作仅 admin 可审批")
+    if level == "R2" and (not run.readonly) and not run.incident_id:
+        raise ValueError("R2 写操作必须绑定 incident_id")
     _ensure_window(db, run)
     run.approved_by = approved_by or settings.operator_name
     run.approved_at = datetime.utcnow()

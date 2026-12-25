@@ -1,11 +1,30 @@
+# 本地/演示用 Compose：默认 PostgreSQL 16 + 应用（SQLite 仍可用，改 DATABASE_URL 即可）
 services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: artisan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-artisan}
+      POSTGRES_DB: aiops_artisan
+    volumes:
+      - artisan-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U artisan -d aiops_artisan"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
   aiops-artisan:
     build: .
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "8081:8080"
     environment:
       APP_NAME: AIOps Artisan
-      DATABASE_URL: sqlite:////data/aiops_artisan.db
+      DATABASE_URL: postgresql+psycopg://artisan:${POSTGRES_PASSWORD:-artisan}@db:5432/aiops_artisan
       CORS_ORIGINS: http://localhost:8081,http://127.0.0.1:8081
       INCIDENT_WINDOW_MINUTES: 30
       LLM_ENABLED: "false"
@@ -18,10 +37,11 @@ services:
       K8S_API_URL: ""
       K8S_TOKEN: ""
       AUTH_ENABLED: "true"
+      LOGIN_PAGE_ENABLED: "true"
+      ADMIN_PASSWORD: ""
       API_TOKEN: ""
       DEMO_ROLE: viewer
       DEMO_RISK_BYPASS: "false"
-      LOGIN_PAGE_ENABLED: "true"
       NOTIFY_ENABLED: "false"
       NOTIFY_PROVIDER: feishu
       NOTIFY_WEBHOOK_URL: ""
@@ -34,9 +54,7 @@ services:
       ASSET_DEMO_SEED: "true"
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    volumes:
-      - artisan-data:/data
     restart: unless-stopped
 
 volumes:
-  artisan-data:
+  artisan-pgdata:

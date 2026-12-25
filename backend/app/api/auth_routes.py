@@ -51,6 +51,7 @@ def auth_config():
         "login_page_enabled": settings.login_page_enabled,
         "auth_enabled": settings.auth_enabled,
         "demo_enabled": True,
+        "admin_login_enabled": bool(settings.admin_password),
         "sso_enabled": session_service.sso_enabled(),
         "sso_provider": session_service.sso_provider_name(),
     }
@@ -75,6 +76,26 @@ def auth_demo_login(request: Request):
     audit("auth.demo_login", s["sub"], detail=f"role={s['role']} ip={ip}", actor=s["name"])
     resp = JSONResponse({"token": s["token"], "name": s["name"], "role": s["role"], "expires_at": s["expires_at"]})
     _cookie_set(resp, s["token"], max_age=int(settings.demo_session_ttl_hours * 3600))
+    return resp
+
+
+@router.post("/auth/admin-login")
+def auth_admin_login(request: Request, body: dict = Body(default={})):
+    ip = (request.headers.get("x-real-ip") or (request.client.host if request.client else "unknown") or "unknown").split(",")[0].strip()
+    if not _demo_rate_ok(ip):
+        audit("auth.admin_login_rate_limited", ip, detail="429 too many admin logins")
+        raise HTTPException(status_code=429, detail="登录过于频繁，请稍后再试")
+    pw = str((body or {}).get("password") or "")
+    if not settings.admin_password:
+        audit("auth.admin_login_disabled", ip, detail="admin_password not configured")
+        raise HTTPException(status_code=400, detail="管理员密码未配置（请在 .env 设置 ADMIN_PASSWORD）")
+    if not pw or not hmac.compare_digest(pw, settings.admin_password):
+        audit("auth.admin_login_failed", ip, detail="bad password")
+        raise HTTPException(status_code=401, detail="密码错误")
+    s = session_service.make_session(sub="admin", name="管理员", role="admin", ttl_hours=settings.session_ttl_hours)
+    audit("auth.admin_login", s["sub"], detail=f"role={s['role']} ip={ip}", actor=s["name"])
+    resp = JSONResponse({"token": s["token"], "name": s["name"], "role": s["role"], "expires_at": s["expires_at"]})
+    _cookie_set(resp, s["token"], max_age=int(settings.session_ttl_hours * 3600))
     return resp
 
 

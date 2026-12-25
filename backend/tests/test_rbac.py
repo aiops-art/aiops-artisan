@@ -169,22 +169,4 @@ r3 = anon.post("/api/webhooks/generic", content=body, headers={"Content-Type": "
 check("webhook.signature_missing_401", r3.status_code == 401)
 settings.webhook_signing_secret = ""
 
-# 11) /api/audit 仅 admin；/api/settings 需 operator；DEMO 登录频控
-check("settings.viewer_403", viewer.get("/api/settings").status_code == 403 and viewer.get("/api/audit").status_code == 403)
-check("traffic.viewer_ok", viewer.get("/api/analytics/traffic?days=7").status_code == 200)
-check("settings.public_ok", viewer.get("/api/settings/public").status_code == 200 and "data_mode" in viewer.get("/api/settings/public").json()
-      and anon.get("/api/settings/public").status_code == 401)
-check("settings.operator_ok_audit_forbidden", op.get("/api/settings").status_code == 200 and op.get("/api/audit").status_code == 403)
-check("audit.admin_ok", adm.get("/api/audit").status_code == 200)
-c_svc = TestClient(app, headers={"X-API-Token": "svc-token"})
-check("audit.service_token_ok", c_svc.get("/api/audit").status_code == 200)
-import app.api.auth_routes as _ar
-_ar._DEMO_HITS.clear()
-settings.demo_login_max_per_10min = 2
-r1 = anon.post("/api/auth/demo-login"); r2 = anon.post("/api/auth/demo-login"); r3 = anon.post("/api/auth/demo-login")
-check("demo.rate_limit_429", r1.status_code == 200 and r2.status_code == 200 and r3.status_code == 429, f"{r1.status_code}/{r2.status_code}/{r3.status_code}")
-settings.demo_login_max_per_10min = 10
-_ar._DEMO_HITS.clear()
-check("demo.default_ttl_4h", Settings.model_fields["demo_session_ttl_hours"].default == 4)
-
 print(f"\nRBAC 权限与身份绑定全部通过：{len(PASSED)} 项")

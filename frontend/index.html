@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AIOps Artisan 智能运维平台</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e8703a'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-size='14' font-weight='800' fill='%230b0f16'%3EAA%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="app.css?v=20261226n" />
+  <link rel="stylesheet" href="app.css?v=20261226r" />
 </head>
 <body>
 <div class="login-screen" id="loginScreen">
@@ -16,6 +16,11 @@
     <div class="login-tagline">纳管 · 告警 · 根因 · 自愈 · 复盘</div>
     <button class="btn login-btn" id="btnLoginSso" onclick="loginSso()"><span id="loginSsoLabel">SSO 账号登录</span></button>
     <button class="btn btn-primary login-btn login-btn-primary" id="btnLoginDemo" onclick="loginDemo()">开发模式登录（Demo）</button>
+    <div class="login-admin-wrap" id="loginAdminWrap" style="display:none">
+      <div class="login-divider"><span>管理员入口</span></div>
+      <input id="adminPassword" class="input login-input" type="password" placeholder="输入管理员密码" autocomplete="current-password" onkeydown="if(event.key==='Enter'){event.preventDefault();loginAdmin();}" />
+      <button class="btn login-btn" id="btnLoginAdmin" onclick="loginAdmin()">管理员密码登录</button>
+    </div>
     <div class="login-sso-note" id="loginSsoHint">SSO 登录暂未开通，Demo 请使用开发模式登录</div>
     <div class="login-error" id="loginError"></div>
   </div>
@@ -24,7 +29,6 @@
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l9 16H3L12 3z"/><path d="M12 9v5"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8"/></symbol>
   <symbol id="i-graph" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.4 11l9.2-4M7.4 13l9.2 4"/></symbol>
-  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2V5z"/><path d="M4 19a2 2 0 012-2h13"/><path d="M9 7h6M9 11h6"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 6.3"/><path d="M20 4v7h-7"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -86,7 +90,7 @@
           <svg class="icon"><use href="#i-report"/></svg><span class="label">AI 报告</span>
         </div>
         <div class="nav-item" data-view="knowledge" role="button" tabindex="0">
-          <svg class="icon"><use href="#i-chart"/></svg><span class="label">知识检索</span>
+          <svg class="icon"><use href="#i-chart"/></svg><span class="label">知识检索</span><span class="nav-count" id="navRunbooks">0</span>
         </div>
         <div class="nav-item" data-view="sla" role="button" tabindex="0">
           <svg class="icon"><use href="#i-activity"/></svg><span class="label">SLA 与 SLO</span>
@@ -407,7 +411,10 @@
               </table>
             </div>
             <div class="panel-head" style="border-top:1px solid var(--line)"><h3>步骤预览</h3></div>
-            <div class="panel-body"><pre class="code" id="rb_preview">选择一行查看步骤</pre></div>
+            <div class="panel-body">
+              <pre class="code" id="rb_preview">选择一行查看步骤</pre>
+              <div style="margin-top:12px"><div class="meta" style="margin-bottom:6px">版本历史（回滚）</div><div id="rb_versions" class="muted">选择 Runbook 查看版本</div></div>
+            </div>
           </div>
         </div>
       </section>
@@ -558,6 +565,15 @@
                 <div class="desc">汇总近 7 天事件、告警、自愈与运维指令执行情况，可查看 Markdown 并导出 PDF（不落库）。</div>
                 <div class="drawer-actions" style="margin-top:10px"><button class="btn btn-primary btn-sm" onclick="openPeriodicReport()">查看周期运行报告</button></div>
               </div>
+              <div class="change-card" style="margin-bottom:12px">
+                <div class="top"><span class="name">模板报告（无需 LLM）</span><span class="badge badge-muted">确定性</span></div>
+                <div class="desc">基于平台现有数据生成告警降噪审计、SLO 复盘、资产容量趋势三类报告，零 token，生成后进入报告历史。</div>
+                <div class="drawer-actions" style="margin-top:10px">
+                  <button class="btn btn-sm" onclick="genTemplateReport('noise_audit')">降噪审计</button>
+                  <button class="btn btn-sm" onclick="genTemplateReport('slo_review')">SLO 复盘</button>
+                  <button class="btn btn-sm" onclick="genTemplateReport('capacity_outlook')">容量趋势</button>
+                </div>
+              </div>
               <div class="change-card">
                 <div class="top"><span class="name">故障复盘报告</span><span class="badge badge-critical">事件维度</span></div>
                 <div class="desc">在「事件中心」打开某个事件抽屉，生成该事件的根因分析 / 处置复盘报告（生成后进入报告历史）。</div>
@@ -586,8 +602,9 @@
             <div class="tab active" data-tab="engine" title="只读：引擎、规则与数据保留">引擎状态</div>
             <div class="tab" data-tab="integrations" title="修改：SSO / OIDC 接入配置（admin）">接入配置</div>
             <div class="tab" data-tab="notify" title="管理：通知渠道与路由">通知渠道</div>
-            <div class="tab" data-tab="traffic" title="查看：访问量统计">访问统计</div>
+            <div class="tab admin-only" data-tab="rules" title="编辑：RCA / 抑制规则，保存即热加载（admin）">规则编辑</div>
             <div class="tab admin-only" data-tab="audit" title="查询：操作审计日志（admin）">操作审计</div>
+            <div class="tab viewer-hide" data-tab="traffic" title="查看：访问量统计（operator+）">访问统计</div>
           </div>
 
           <div class="tab-panel active" id="tab-engine">
@@ -679,7 +696,56 @@
           </div>
 
 
-          <div class="tab-panel" id="tab-traffic">
+          <div class="tab-panel" id="tab-rules">
+            <div class="panel-body admin-only">
+              <div class="change-card" style="margin-bottom:12px">
+                <div class="top"><span class="name">RCA 根因规则 (rca_rules.yaml)</span><span class="badge badge-info" id="rca_rule_count">-</span></div>
+                <div class="desc">YAML 格式，保存后自动校验并热加载，无需重启；原文件会备份为 .bak。</div>
+                <textarea id="rca_rules_text" class="input mono" rows="14" style="width:100%;margin-top:8px" spellcheck="false"></textarea>
+                <div class="toolbar" style="padding:8px 0 0;border:0;gap:8px;flex-wrap:wrap">
+                  <input id="rca_reason" class="input" placeholder="变更原因（建议必填）" style="width:220px" />
+                  <input id="rca_ticket" class="input" placeholder="工单/变更单" style="width:160px" />
+                  <button class="btn btn-sm" onclick="loadRuleFiles()">重新加载</button>
+                  <button class="btn btn-sm" onclick="loadRuleVersions('rca')">版本历史</button>
+                  <button class="btn btn-primary btn-sm" onclick="saveRuleFile('rca')">保存并热加载</button>
+                </div>
+                <div id="rca_versions" class="muted" style="margin-top:8px"></div>
+              </div>
+              <div class="change-card">
+                <div class="top"><span class="name">抑制规则 (inhibit_rules.yaml)</span><span class="badge badge-info" id="inhibit_rule_count">-</span></div>
+                <div class="desc">高优先级告警自动抑制从属告警，保存后即时生效。</div>
+                <textarea id="inhibit_rules_text" class="input mono" rows="10" style="width:100%;margin-top:8px" spellcheck="false"></textarea>
+                <div class="toolbar" style="padding:8px 0 0;border:0;gap:8px;flex-wrap:wrap">
+                  <input id="inhibit_reason" class="input" placeholder="变更原因（建议必填）" style="width:220px" />
+                  <input id="inhibit_ticket" class="input" placeholder="工单/变更单" style="width:160px" />
+                  <button class="btn btn-sm" onclick="loadRuleVersions('inhibit')">版本历史</button>
+                  <button class="btn btn-primary btn-sm" onclick="saveRuleFile('inhibit')">保存并生效</button>
+                </div>
+                <div id="inhibit_versions" class="muted" style="margin-top:8px"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="tab-audit">
+            <div class="panel-head" style="border-top:none"><h3>操作审计</h3><div class="meta" id="audit_meta">-</div></div>
+            <div class="panel-body" style="padding-bottom:0">
+              <div class="toolbar" style="padding:0;border:0;gap:8px;flex-wrap:wrap">
+                <input id="audit_action" class="input" placeholder="动作过滤，如 ops.run" style="width:180px" />
+                <input id="audit_actor" class="input" placeholder="执行者" style="width:140px" />
+                <select id="audit_result" class="input" style="width:120px"><option value="">全部结果</option><option value="ok">ok</option><option value="denied">denied</option><option value="blocked">blocked</option></select>
+                <button class="btn btn-sm" onclick="_auditLimit=50;loadAudit()">查询</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th style="width:160px">时间</th><th>动作</th><th>对象</th><th>执行者</th><th style="width:70px">结果</th><th>来源IP</th><th>详情</th></tr></thead>
+                <tbody id="audit_rows"><tr><td colspan="7"><div class="empty"><div class="big">加载中...</div></div></td></tr></tbody>
+              </table>
+            </div>
+            <div class="panel-foot" id="audit_more" style="display:none"></div>
+          </div>
+
+          <div class="tab-panel viewer-hide" id="tab-traffic">
             <div class="panel-head" style="border-top:none">
               <h3>访问统计</h3>
               <div class="panel-actions">
@@ -690,17 +756,6 @@
               </div>
             </div>
             <div class="panel-body" id="traffic_body"><div class="empty"><div class="big">加载中...</div></div></div>
-          </div>
-
-          <div class="tab-panel" id="tab-audit">
-            <div class="panel-head" style="border-top:none"><h3>操作审计</h3><div class="meta" id="audit_meta">-</div></div>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th style="width:160px">时间</th><th>动作</th><th>对象</th><th>执行者</th><th>详情</th></tr></thead>
-                <tbody id="audit_rows"><tr><td colspan="5"><div class="empty"><div class="big">加载中...</div></div></td></tr></tbody>
-              </table>
-            </div>
-            <div class="panel-foot" id="audit_more" style="display:none"></div>
           </div>
         </div>
         <div class="panel">
@@ -749,6 +804,14 @@
 </div>
 
 <!-- Runbook 编辑 -->
+<div class="modal" id="auditModal" onclick="if(event.target===this)closeAuditModal()">
+  <div class="modal-box wide">
+    <div class="modal-head"><h3 id="audit_modal_title">审计详情</h3><button class="icon-btn" onclick="closeAuditModal()" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <div class="modal-body" id="audit_modal_body"></div>
+    <div class="modal-foot"><button class="btn" onclick="closeAuditModal()">关闭</button></div>
+  </div>
+</div>
+
 <div class="modal" id="runbookModal" onclick="if(event.target===this)closeRunbookModal()">
   <div class="modal-box">
     <div class="modal-head"><h3 id="rb_modal_title">新建 Runbook</h3><button class="icon-btn" onclick="closeRunbookModal()" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div>
@@ -974,6 +1037,6 @@
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js?v=20261226n"></script>
+<script src="app.js?v=20261226u"></script>
 </body>
 </html>

@@ -54,7 +54,7 @@ def incident_to_dict(incident: Incident) -> dict:
     return d
 
 
-def _rca(alert: Alert, recent_count: int, change_recent: bool = False) -> tuple[str, int, str, str]:
+def _rca(db, alert: Alert, recent_count: int, change_recent: bool = False) -> tuple[str, int, str, str]:
     ctx = {
         "alertname": (alert.alertname or "").lower(),
         "service": (alert.service or "").lower(),
@@ -65,6 +65,10 @@ def _rca(alert: Alert, recent_count: int, change_recent: bool = False) -> tuple[
         "change_recent": "true" if change_recent else "false",
     }
     root_cause, confidence, summary, suggestion, _ = evaluate_rules(ctx)
+    from app.services import feedback_tuning
+    confidence, adj = feedback_tuning.adjust_confidence(db, alert.service, root_cause, confidence)
+    if adj["note"]:
+        summary = (summary + " " + adj["note"]).strip()
     return root_cause, confidence, summary, suggestion
 
 
@@ -136,7 +140,7 @@ def _find_or_create_incident(db: Session, alert: Alert) -> tuple[Incident, bool]
                             content="事件重开：恢复后冷却期内同一来源再次告警（保留原事件历史）"))
             return prev, False
     change_recent = bool(find_recent_changes(db, alert.service, alert.cluster, at_time=datetime.utcnow()))
-    root_cause, confidence, summary, suggestion = _rca(alert, 1, change_recent=change_recent)
+    root_cause, confidence, summary, suggestion = _rca(db, alert, 1, change_recent=change_recent)
     incident = Incident(
         title=_build_incident_title(alert),
         severity=alert.severity,
@@ -171,7 +175,7 @@ def _refresh_incident(db: Session, incident: Incident) -> None:
         latest = sorted(alerts, key=lambda a: a.starts_at)[-1]
         now = datetime.utcnow()
         change_recent = bool(find_recent_changes(db, incident.service, incident.cluster, at_time=now))
-        root_cause, confidence, summary, suggestion = _rca(latest, len(alerts), change_recent=change_recent)
+        root_cause, confidence, summary, suggestion = _rca(db, latest, len(alerts), change_recent=change_recent)
         incident.root_cause = root_cause
         # 确定性重算置信度：规则分 + 告警数加权 + 变更关联加权（不随刷新累加）
         boost = CHANGE_CONFIDENCE_BOOST if change_recent else 0

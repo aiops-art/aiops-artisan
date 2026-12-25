@@ -92,8 +92,9 @@ r = client.post("/api/change-windows", json={"name": "支付发布冻结", "kind
                                               "reason": "大促保障"})
 check("window.create", r.status_code == 200 and r.json()["active"] is True, r.text[:160])
 check("window.status_blocked", client.get("/api/change-windows/status?target=pay").json()["allowed"] is False)
-# 写指令命中冻结 → 400；只读指令不受影响
-r = client.post("/api/ops/runs", json={"template_id": "restart_service", "target": "web-01", "params": {"service": "pay"}})
+# 写指令命中冻结 → 400；只读指令不受影响（R2需绑定事件）
+inc_freeze = add_inc(title="冻结测试事件", service="pay")
+r = client.post("/api/ops/runs", json={"template_id": "restart_service", "target": "web-01", "params": {"service": "pay"}, "incident_id": inc_freeze})
 check("window.blocks_ops_write", r.status_code == 400 and "发布冻结" in r.json()["detail"], r.text[:160])
 r = client.post("/api/ops/runs", json={"template_id": "disk_usage", "target": "pay"})
 check("window.allows_readonly", r.status_code == 200 and r.json()["status"] == "succeeded")

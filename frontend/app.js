@@ -6,13 +6,13 @@ const API = location.origin + '/api';
 const state = {
   incidents: [],
   incidentId: null,
-  incSort: 'last_seen_at',
-  incOrder: 'desc',
+  incSort: restoreFilter('incSort', 'last_seen_at'),
+  incOrder: restoreFilter('incOrder', 'desc'),
   clusters: [],
   assets: [],
   assetAlerts: [],
   assetGroups: [],
-  assetGroup: '',
+  assetGroup: restoreFilter('assetGroup', ''),
   runbooks: [],
   editingRunbookId: null,
   settings: null,
@@ -25,13 +25,36 @@ const state = {
   remPlans: [],
   currentPlanId: null,
   dash: null,
-  clusterFilter: '',
+  clusterFilter: restoreFilter('clusterFilter', ''),
   incidentsTotal: 0,
-  dateFilter: '',
+  dateFilter: restoreFilter('dateFilter', ''),
   operator: 'user',
 };
 
 const $ = (id) => document.getElementById(id);
+const FILTER_STORE = 'aiops.filters.v1';
+function persistFilter(key, val) {
+  try {
+    const all = JSON.parse(localStorage.getItem(FILTER_STORE) || '{}');
+    all[key] = val;
+    localStorage.setItem(FILTER_STORE, JSON.stringify(all));
+  } catch (_) {}
+  return val;
+}
+function restoreFilter(key, def = '') {
+  try {
+    const all = JSON.parse(localStorage.getItem(FILTER_STORE) || '{}');
+    return Object.prototype.hasOwnProperty.call(all, key) ? all[key] : def;
+  } catch (_) { return def; }
+}
+function emptyState(title, hint = '') {
+  return `<div class="empty"><div class="big">${esc(title)}</div>${hint ? `<div class="hint">${esc(hint)}</div>` : ''}</div>`;
+}
+function showError(el, err, label = '加载失败') {
+  const msg = err && err.message ? err.message : '未知错误，请刷新重试';
+  if (el) el.innerHTML = emptyState(label, msg);
+  toast(`${label}: ${msg}`, true);
+}
 const esc = (s) => (s ?? '').toString().replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 const padNum = (n) => String(n).padStart(2, '0');
 function parseUtc(s) {
@@ -232,11 +255,13 @@ function bindNav() {
 }
 
 function switchSettingsTab(name) {
+  const _r = state.session && state.session.role;
+  if (name === 'traffic' && _r === 'viewer') name = 'engine';
   document.querySelectorAll('#settingsTabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
   document.querySelectorAll('#view-settings .tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + name));
-  const _r = state.session && state.session.role;
   if (name === 'integrations' && (!_r || _r === 'admin')) { loadSsoConfig(); loadLlmConfig(); }
-  if (name === 'traffic') loadTraffic();
+  if (name === 'traffic' && _r !== 'viewer') loadTraffic();
+  if (name === 'rules') loadRuleFiles();
 }
 
 /* ---------------- 事件中心 ---------------- */
@@ -275,7 +300,7 @@ function renderDist() {
 }
 
 function setClusterFilter(name) {
-  state.clusterFilter = name || '';
+  state.clusterFilter = persistFilter('clusterFilter', name || '');
   const sel = $('clusterFilter');
   if (sel) sel.value = state.clusterFilter;
   loadIncidents();
@@ -298,8 +323,8 @@ function updateFilterUi() {
 }
 
 function clearFilters() {
-  state.clusterFilter = '';
-  state.dateFilter = '';
+  state.clusterFilter = persistFilter('clusterFilter', '');
+  state.dateFilter = persistFilter('dateFilter', '');
   $('statusFilter').value = '';
   $('sevFilter').value = '';
   $('q').value = '';
@@ -332,10 +357,10 @@ function updateIncSortUi() {
 }
 function setIncSort(key) {
   if (state.incSort === key) {
-    state.incOrder = state.incOrder === 'desc' ? 'asc' : 'desc';
+    state.incOrder = persistFilter('incOrder', state.incOrder === 'desc' ? 'asc' : 'desc');
   } else {
-    state.incSort = key;
-    state.incOrder = (key === 'severity' || key === 'status' || key === 'service') ? 'asc' : 'desc';
+    state.incSort = persistFilter('incSort', key);
+    state.incOrder = persistFilter('incOrder', (key === 'severity' || key === 'status' || key === 'service') ? 'asc' : 'desc');
   }
   updateIncSortUi();
   loadIncidents();
@@ -352,7 +377,7 @@ function renderIncidentTable() {
   updateIncSortUi();
   syncIncidentHash();
   if (!list.length) {
-    $('inc_rows').innerHTML = `<tr><td colspan="4"><div class="empty"><div class="big">暂无事件</div><div class="hint">接入 Alertmanager / Zabbix 等监控源，或执行资产扫描后生成事件。</div></div></td></tr>`;
+    $('inc_rows').innerHTML = `<tr><td colspan="4">${emptyState('暂无事件', '接入 Alertmanager / Zabbix 等监控源，或执行资产扫描后生成事件。')}</td></tr>`;
     return;
   }
   $('inc_rows').innerHTML = list.map((i) => `
@@ -448,7 +473,7 @@ async function openIncident(id, rerender = true) {
       renderIncidentTable();
       return;
     }
-    $('drawer_body').innerHTML = `<div class="empty"><div class="big">加载失败</div><div class="hint">${esc(e.message)}</div></div>`;
+    showError($('drawer_body'), e, '事件详情加载失败');
     return;
   }
 
@@ -700,7 +725,7 @@ async function loadAssets() {
     renderAssets();
     renderAssetAlerts();
   } catch (e) {
-    $('asset_list').innerHTML = `<div class="empty"><div class="big">资产加载失败</div><div class="hint">${esc(e.message)}</div></div>`;
+    showError($('asset_list'), e, '资产加载失败');
   }
 }
 
@@ -710,7 +735,7 @@ function renderAssetSeg() {
     `<div class="seg-item ${state.assetGroup === g.key ? 'active' : ''}" onclick="setAssetGroup('${esc(g.key)}')">${esc(g.label)}<b>${g.count}</b></div>`).join('');
 }
 
-function setAssetGroup(key) { state.assetGroup = key; renderAssetSeg(); renderAssets(); }
+function setAssetGroup(key) { state.assetGroup = persistFilter('assetGroup', key); renderAssetSeg(); renderAssets(); }
 
 function renderAssets() {
   const g = state.assetGroup;
@@ -891,7 +916,7 @@ async function loadGraph() {
       $('graph_group_legend').innerHTML = GRAPH_GROUPS.map((k) => `<span><i class="legend-dot" style="background:${GRAPH_COLORS[k]}33;border-color:${GRAPH_COLORS[k]}"></i>${esc(GRAPH_LABELS[k])}</span>`).join('');
     }
   } catch (e) {
-    $('graph_wrap').innerHTML = `<div class="empty"><div class="big">拓扑加载失败</div><div class="hint">${esc(e.message)}</div></div>`;
+    showError($('graph_wrap'), e, '拓扑加载失败');
   }
 }
 
@@ -901,6 +926,7 @@ function stepCount(s) { return (s || '').split(/\n/).filter((x) => x.trim()).len
 async function loadRunbooks() {
   try {
     state.runbooks = await jget('/runbooks');
+    const _nrb = $('navRunbooks'); if (_nrb) _nrb.textContent = state.runbooks.length;
     const _kbc = $('kb_rb_count'); if (_kbc) _kbc.textContent = state.runbooks.length ? '(' + state.runbooks.length + ')' : '';
     $('rb_meta').textContent = `共 ${state.runbooks.length} 条`;
     $('rb_rows').innerHTML = state.runbooks.length
@@ -920,9 +946,33 @@ async function loadRunbooks() {
   } catch (e) { toast('Runbook 加载失败: ' + e.message, true); }
 }
 
-function previewRunbook(id) {
+async function previewRunbook(id) {
   const rb = state.runbooks.find((x) => x.id === id);
   $('rb_preview').textContent = rb ? rb.steps_md : '选择一行查看步骤';
+  const box = $('rb_versions');
+  if (!box) return;
+  box.innerHTML = '<div class="muted">版本加载中...</div>';
+  try {
+    const d = await jget('/runbooks/' + id + '/versions?limit=10');
+    const items = d.items || [];
+    box.innerHTML = items.length ? items.map(v => `
+      <div class="change-card" style="margin-top:8px">
+        <div class="top"><span class="name">v${v.version} · ${esc(v.action)}</span><span class="muted" style="font-size:12px">${esc(v.actor||'-')} · ${fmtTime(v.created_at||'')}</span></div>
+        <div class="muted" style="font-size:12px;margin:4px 0">${esc(v.reason||'')}${v.ticket?' · '+esc(v.ticket):''}</div>
+        <div class="drawer-actions"><button class="btn btn-sm" onclick="rollbackRunbook(${id}, ${v.version})">回滚到此版本</button></div>
+      </div>`).join('') : '<div class="muted">暂无版本记录</div>';
+  } catch (e) { box.innerHTML = '<div class="muted">版本加载失败：' + esc(e.message||String(e)) + '</div>'; }
+}
+
+async function rollbackRunbook(id, version) {
+  const reason = prompt('回滚原因（可选）', '误修改回滚') || '';
+  const ticket = prompt('工单/变更单（可选）', '') || '';
+  try {
+    await jjson('/runbooks/' + id + '/rollback', 'POST', {version, reason, ticket});
+    toast('Runbook 已回滚到 v' + version);
+    await loadRunbooks();
+    await previewRunbook(id);
+  } catch (e) { toast('回滚失败: ' + (e.message||e), true); }
 }
 
 function showRunbookModal(id) {
@@ -976,10 +1026,72 @@ function renderIntegrations(secretOn = false) {
 }
 
 let _auditLimit = 50;
-function loadAuditMore() {
-  _auditLimit += 50;
+function loadAuditMore(reset) {
+  if (reset === true) _auditLimit = 50;
+  else _auditLimit += 50;
   loadSettings().catch((e) => toast('加载失败: ' + e.message, true));
 }
+async function loadAudit() { return loadSettings(); }
+
+function _jsonBlock(v) {
+  if (v === null || v === undefined || v === '') return '<div class="muted">-</div>';
+  let text = '';
+  try { text = typeof v === 'string' ? v : JSON.stringify(v, null, 2); } catch { text = String(v); }
+  return `<pre class="code" style="max-height:260px;overflow:auto">${esc(text)}</pre>`;
+}
+
+function _simpleDiff(before, after) {
+  const b = (before || '').split('\n');
+  const a = (after || '').split('\n');
+  if (!before && !after) return '<div class="muted">-</div>';
+  const out = [];
+  const max = Math.max(b.length, a.length);
+  // simple line-by-line diff (not LCS) - good enough for config snapshots
+  let i=0,j=0;
+  while (i < b.length || j < a.length) {
+    const bl = i < b.length ? b[i] : null;
+    const al = j < a.length ? a[j] : null;
+    if (bl === al) { out.push('  ' + (bl ?? '')); i++; j++; }
+    else {
+      // lookahead for small alignments
+      const aNext = a.indexOf(bl, j);
+      const bNext = b.indexOf(al, i);
+      if (bl !== null && (aNext === -1 || (bNext !== -1 && bNext < aNext))) { out.push('- ' + bl); i++; }
+      else if (al !== null) { out.push('+ ' + al); j++; }
+      else { i++; j++; }
+    }
+    if (out.length > 400) { out.push('... (truncated)'); break; }
+  }
+  const html = out.map(line => {
+    const cls = line.startsWith('+ ') ? ' style="color:#3fb950"' : line.startsWith('- ') ? ' style="color:#f85149"' : '';
+    return `<div${cls}>${esc(line)}</div>`;
+  }).join('');
+  return `<pre class="code" style="max-height:260px;overflow:auto;white-space:pre-wrap">${html}</pre>`;
+}
+
+function openAuditDetail(i) {
+  const a = (window._auditLogs || [])[i];
+  if (!a) return;
+  $('audit_modal_title').textContent = `审计详情 #${a.id} · ${a.action || ''}`;
+  const meta = [
+    ['时间', fmtTime(a.created_at||'')],
+    ['动作', a.action||'-'],
+    ['对象', a.target||'-'],
+    ['执行者', (a.actor||'-') + (a.role?` (${a.role})`:'')],
+    ['结果', a.result||'-'],
+    ['来源IP', a.source_ip||'-'],
+    ['Request-Id', a.request_id||'-'],
+    ['详情', a.detail||'-'],
+  ];
+  $('audit_modal_body').innerHTML = `
+    <div class="kv-grid" style="margin-bottom:12px">${meta.map(([k,v])=>`<div class="kv"><span class="k">${esc(k)}</span><span class="v mono" style="word-break:break-all">${esc(String(v))}</span></div>`).join('')}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div><div class="meta" style="margin-bottom:6px">before</div>${_jsonBlock(a.before)}</div>
+      <div><div class="meta" style="margin-bottom:6px">after</div>${_jsonBlock(a.after)}</div>
+    </div>`;
+  $('auditModal').classList.add('show');
+}
+function closeAuditModal() { $('auditModal').classList.remove('show'); }
 
 function saveApiToken() {
   const v = ($('api_token_input').value || '').trim();
@@ -998,8 +1110,8 @@ async function loadSettings() {
         <div class="kv"><span>数据模式</span><span>${esc(dm)}</span></div>
         <div class="kv"><span>登录认证</span><span>${ps.auth_enabled === false ? '未开启' : '已开启（会话 / 服务令牌）'}</span></div>
       </div>
-      <div class="muted" style="margin-top:12px;font-size:12.5px">引擎状态、接入配置、通知渠道与操作审计需 operator / admin 角色；当前角色仅可查询业务数据与发起只读类操作。</div>`;
-    switchSettingsTab('traffic');
+      <div class="muted" style="margin-top:12px;font-size:12.5px">访问统计、引擎详细状态、接入配置、通知渠道与操作审计需 operator / admin 角色；当前角色仅可查询业务数据与发起只读类操作。</div>`;
+    switchSettingsTab('engine');
     return;
   }
   try {
@@ -1059,19 +1171,26 @@ NOTIFY_MIN_SEVERITY=critical</pre>
 
     const _role2 = state.session && state.session.role;
     const _canAudit = !_role2 || _role2 === 'admin';
-    const logsDoc = _canAudit ? await reqPage('/audit?limit=' + _auditLimit) : { data: [], total: 0 };
+    const aAct = $('audit_action') ? $('audit_action').value.trim() : '';
+    const aActor = $('audit_actor') ? $('audit_actor').value.trim() : '';
+    const aRes = $('audit_result') ? $('audit_result').value : '';
+    const aq = '/audit?limit=' + _auditLimit + (aAct?('&action='+encodeURIComponent(aAct)):'') + (aActor?('&actor='+encodeURIComponent(aActor)):'') + (aRes?('&result='+encodeURIComponent(aRes)):'');
+    const logsDoc = _canAudit ? await reqPage(aq) : { data: [], total: 0 };
     const logs = logsDoc.data;
     $('audit_meta').textContent = !_canAudit ? '需要 admin 角色查看操作审计' : (logs.length < logsDoc.total ? `已显示 ${logs.length} / 共 ${logsDoc.total} 条` : `共 ${logs.length} 条`);
+    window._auditLogs = logs;
     $('audit_rows').innerHTML = logs.length
-      ? logs.map((a) => `
-        <tr>
+      ? logs.map((a, i) => `
+        <tr class="clickable" onclick="openAuditDetail(${i})">
           <td class="mono muted nowrap">${fmtTimeTip(a.created_at)}</td>
           <td class="mono">${esc(a.action)}</td>
           <td>${esc(a.target || '-')}</td>
-          <td>${esc(a.actor)}</td>
-          <td class="muted">${esc(a.detail || '')}</td>
+          <td>${esc(a.actor)}${a.role ? ` <span class="muted">(${esc(a.role)})</span>` : ''}</td>
+          <td><span class="badge ${a.result==='ok'?'badge-resolved':'badge-critical'}">${esc(a.result||'ok')}</span></td>
+          <td class="muted">${esc(a.source_ip || '-')}</td>
+          <td class="muted">${esc((a.detail || '').slice(0,80))}</td>
         </tr>`).join('')
-      : '<tr><td colspan="5"><div class="empty"><div class="big">暂无审计记录</div></div></td></tr>';
+      : '<tr><td colspan="7"><div class="empty"><div class="big">暂无审计记录</div></div></td></tr>';
     renderMore('audit_more', logs.length, logsDoc.total, 'loadAuditMore()');
     loadInboundStats().catch(() => {});
     loadNotifyChannels().catch(() => {});
@@ -1340,8 +1459,8 @@ function svgLine(points, color, opts = {}) {
 
 function drillToDate(d) {
   if (!d) return;
-  state.dateFilter = d;
-  state.clusterFilter = '';
+  state.dateFilter = persistFilter('dateFilter', d);
+  state.clusterFilter = persistFilter('clusterFilter', '');
   $('statusFilter').value = '';
   $('sevFilter').value = '';
   $('q').value = '';
@@ -2316,10 +2435,11 @@ function openOpsRun(tid) {
   $('ops_run_body').innerHTML = `
     <div class="kv"><span>类型 <span class="tag">${esc(t.type)}</span> · 目标 <span class="mono">${esc(t.target_kind || 'host')}</span></span><span>${opsRiskBadge(t.risk)}${t.readonly ? ' <span class="badge badge-muted">只读</span>' : ''}</span></div>
     <div class="kv"><span class="mono" style="font-size:12px">${esc(t.command || t.playbook || '-')}</span></div>
-    <div class="muted" style="font-size:12px;margin:8px 0 12px">${esc(t.description || '')}${riskHint}</div>
+    <div class="muted" style="font-size:12px;margin:8px 0 12px">${esc(t.description || '')}${riskHint}${t.risk==='high' && !t.readonly ? ' <b>R2 高危写操作必须填写关联事件 ID。</b>' : ''}</div>
     <div class="field"><label for="ops_target">目标（${kindLabel}，禁止空格与 shell 符号）</label><input id="ops_target" class="input" placeholder="${t.target_kind === 'cluster' ? '如 prod-k8s' : '如 web-01'}" autocomplete="off" /></div>
     ${paramHtml}
-    <div class="field"><label for="ops_incident">关联事件 ID（可选）</label><input id="ops_incident" class="input" placeholder="如 1" autocomplete="off" /></div>`;
+    <div class="field"><label for="ops_incident">关联事件 ID${t.risk==='high' && !t.readonly ? '（R2 必填）' : '（可选）'}</label><input id="ops_incident" class="input" placeholder="如 1" autocomplete="off" /></div>
+    <div class="field"><label style="display:flex;gap:8px;align-items:center"><input id="ops_dry_run" type="checkbox" /> dry-run（仅预检/渲染，不执行）</label></div>`;
   $('ops_run_submit').textContent = t.risk === 'low' ? '立即执行' : '提交审批';
   $('opsRunModal').classList.add('show');
   setTimeout(() => { const el = $('ops_target'); if (el) el.focus(); }, 30);
@@ -2339,10 +2459,13 @@ async function submitOpsRun() {
   const body = { template_id: t.id, target, params };
   const inc = ($('ops_incident').value || '').trim();
   if (inc) body.incident_id = parseInt(inc, 10);
+  body.dry_run = !!($('ops_dry_run') && $('ops_dry_run').checked);
+  if (t.risk === 'high' && !t.readonly && !body.dry_run && !body.incident_id) { toast('R2 高危写操作必须填写关联事件 ID', true); return; }
   try {
     const run = await jjson('/ops/runs', 'POST', body);
     closeOpsRunModal();
     if (run.status === 'succeeded') toast(`指令 #${run.id} 执行成功`);
+    else if (run.status === 'dry_run') toast(`指令 #${run.id} dry-run 完成（未执行）`);
     else if (run.status === 'pending_approval') toast(`指令 #${run.id} 已提交，待审批`);
     else toast(`指令 #${run.id} 状态：${run.status}`);
     await loadOps();
@@ -2469,6 +2592,8 @@ async function authGate() {
     hint.style.display = cfg.sso_enabled ? 'none' : '';
     hint.textContent = 'SSO 登录暂未开通，Demo 请使用开发模式登录';
   }
+  const aw = $('loginAdminWrap');
+  if (aw) aw.style.display = cfg.admin_login_enabled ? '' : 'none';
   try {
     const me = await authFetch('/auth/me');
     if (me && me.logged_in) {
@@ -2501,6 +2626,32 @@ async function loginDemo() {
     toast('已进入 DEMO 演示模式');
   } catch (e) {
     $('loginError').textContent = '进入演示模式失败：' + (e.message || e);
+  }
+}
+
+async function loginAdmin() {
+  $('loginError').textContent = '';
+  const password = (($('adminPassword') && $('adminPassword').value) || '').trim();
+  if (!password) { $('loginError').textContent = '请输入管理员密码'; return; }
+  try {
+    const data = await authFetch('/auth/admin-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    localStorage.setItem('aiops_session', data.token);
+    localStorage.setItem('aiops_has_session', '1');
+    state.session = { logged_in: true, name: data.name, role: data.role };
+    applyRoleUi();
+    hideLogin();
+    const lo = $('btnLogout');
+    if (lo) lo.style.display = '';
+    const pw = $('adminPassword');
+    if (pw) pw.value = '';
+    await initAfterLogin();
+    toast('已登录管理员');
+  } catch (e) {
+    $('loginError').textContent = '管理员登录失败：' + (e.message || e);
   }
 }
 
@@ -2980,3 +3131,70 @@ async function openPeriodicReport() {
   } catch (e) { $('periodic_md').textContent = '加载失败：' + (e.message || e); }
 }
 function closePeriodicReport() { $('periodicModal').classList.remove('show'); }
+
+/* ---------------- 规则热编辑 & 模板报告 ---------------- */
+function _ruleEls(kind) {
+  return kind === 'rca'
+    ? { ta: $('rca_rules_text'), badge: $('rca_rule_count') }
+    : { ta: $('inhibit_rules_text'), badge: $('inhibit_rule_count') };
+}
+
+async function loadRuleFiles() {
+  try {
+    const d = await jget('/rules');
+    for (const f of (d.files || [])) {
+      const { ta, badge } = _ruleEls(f.kind);
+      if (ta) ta.value = f.text || '';
+      if (badge) badge.textContent = f.count + ' 条规则';
+    }
+  } catch (e) { toast('加载规则失败: ' + e.message, true); }
+}
+
+async function saveRuleFile(kind) {
+  const ta = _ruleEls(kind).ta;
+  if (!ta) return;
+  const reason = ($(kind + '_reason')?.value || '').trim();
+  const ticket = ($(kind + '_ticket')?.value || '').trim();
+  try {
+    const r = await jjson('/rules/' + kind, 'PUT', { text: ta.value, reason, ticket });
+    toast(kind === 'rca' ? 'RCA 规则已保存并热加载（' + r.count + ' 条）' : '抑制规则已保存（' + r.count + ' 条）');
+    await loadRuleFiles();
+    await loadRuleVersions(kind);
+  } catch (e) { toast('保存规则失败: ' + e.message, true); }
+}
+
+async function loadRuleVersions(kind) {
+  const box = $(kind + '_versions');
+  if (!box) return;
+  box.innerHTML = '<div class="muted">版本加载中...</div>';
+  try {
+    const d = await jget('/rules/' + kind + '/versions?limit=10');
+    const items = d.items || [];
+    box.innerHTML = items.length ? items.map(v => `
+      <div class="change-card" style="margin-top:8px">
+        <div class="top"><span class="name">v${v.version} · ${esc(v.action)}</span><span class="muted" style="font-size:12px">${esc(v.actor||'-')} · ${fmtTime(v.created_at||'')}</span></div>
+        <div class="muted" style="font-size:12px;margin:4px 0">${esc(v.reason||'(无原因)')}${v.ticket?' · '+esc(v.ticket):''} · ${esc(v.diff_summary||'')}</div>
+        <div class="drawer-actions"><button class="btn btn-sm" onclick="rollbackRuleVersion('${kind}', ${v.version})">回滚到此版本</button></div>
+      </div>`).join('') : '<div class="muted">暂无版本记录</div>';
+  } catch (e) { box.innerHTML = '<div class="muted">版本加载失败：' + esc(e.message||String(e)) + '</div>'; }
+}
+
+async function rollbackRuleVersion(kind, version) {
+  const reason = prompt('回滚原因（可选）', '规则回滚') || '';
+  const ticket = prompt('工单/变更单（可选）', '') || '';
+  try {
+    await jjson('/rules/' + kind + '/rollback', 'POST', { version, reason, ticket });
+    toast('规则已回滚到 v' + version);
+    await loadRuleFiles();
+    await loadRuleVersions(kind);
+  } catch (e) { toast('回滚失败: ' + (e.message||e), true); }
+}
+
+async function genTemplateReport(kind) {
+  try {
+    toast('正在生成模板报告...');
+    const r = await jjson('/ai/reports', 'POST', { type: kind, params: {} });
+    await loadReports();
+    await openReport(r.id);
+  } catch (e) { toast('生成报告失败: ' + e.message, true); }
+}

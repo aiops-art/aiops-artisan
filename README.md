@@ -2,9 +2,9 @@
 
 一个把「资产纳管 → 告警聚合 → 根因判断 → 处置审批 → 外部执行 → 复盘沉淀」串成闭环的 AIOps 开源参考实现。
 
-单进程 Python 后端 + 单文件数据库 + 原生 JS 单页前端，一条命令启动。规则优先、模型可选；平台不保存生产凭据、不直连生产执行，所有动作走「白名单 + 预检 + 审批 + 外部执行通道 + 审计」。
+单进程 Python 后端（SQLite / PostgreSQL + Alembic 迁移）+ 原生 JS 单页前端，一条命令启动。规则优先、模型可选；平台不保存生产凭据、不直连生产执行，所有动作走「白名单 + 预检 + 审批 + 外部执行通道 + 审计」。
 
-> 状态：`v0.1.0` 可演示原型，**目前还不是上线即用的生产运维平台**（演示数据为 mock）。适合用作内部演示、教学、架构参考与二次开发底座。
+> 状态：`v0.2.0` 可演示原型，**目前还不是上线即用的生产运维平台**（演示数据为 mock）。适合用作内部演示、教学、架构参考与二次开发底座。
 
 ![事件中心](docs/assets/screenshots/incidents.png)
 
@@ -12,18 +12,20 @@
 
 | 模块 | 能做什么 |
 | --- | --- |
-| 事件中心 | 多监控源告警归一化、时间窗聚合、静默/抑制降噪、规则根因 + 置信度、证据链、表头排序、筛选、事件抽屉处置 |
+| 事件中心 | 多监控源告警归一化、时间窗聚合、静默/抑制/相似聚类降噪、规则根因 + 置信度、证据链、表头排序、筛选、事件抽屉处置 |
 | 资产中心 / 资产拓扑 | 资产纳管（mock 或对接采集）、指标巡检与资产告警、与服务/集群的关系拓扑 |
 | 自愈中心 | 生成处置计划（白名单动作 + 风险/预检/回滚点）→ 审批 → 执行/回填 → 审计 |
 | 运维指令 | 模板化运维命令（低危直执 / 中危 UI 审批 / 高危 IM 签名审批）、预检、变更冻结窗口、执行记录、外部执行器 + 验签回调 |
 | 定时巡检 | 复用只读指令模板按周期巡检，超阈值自动生成事件 |
-| 告警质量 | 噪声排行、静默/维护窗口、规则命中、误报反馈、调优建议 |
+| 告警质量 | 噪声排行、静默/维护窗口、规则热编辑与版本回滚、规则命中、误报反馈回流（自动调整置信度）、调优建议 |
 | 历史趋势 / 安全态势 | 事件量 / 告警量 / MTTR 按天走势；安全基线自检、证书巡检、评分历史 |
 | SLA 与 SLO | SLO 目标、可用性 / MTTA / MTTR、SLA 达成率、错误预算、燃烧率 |
-| AI 报告 | 资产巡检 / 故障复盘 / 周期运行报告（Markdown + PDF），LLM 不可用时模板降级 |
+| AI 报告 | 资产巡检 / 故障复盘 / 噪声审计 / 周期运行报告（Markdown + PDF），LLM 不可用时模板降级 |
 | 知识检索 | 统一搜索 Runbook / 历史事件 / AI 报告 / 运维指令记录，并管理 Runbook |
-| 系统设置 | 引擎状态、SSO 与 LLM 接入配置、通知渠道、访问统计、操作审计 |
+| 系统设置 | 引擎状态、SSO 与 LLM 接入配置、通知渠道、访问统计、操作审计（含操作人 / 角色 / IP / 请求 ID） |
 | 访问统计 | 解析访问日志输出 PV / UV / API / 状态码 / Top 路径与 IP（可排除自测 IP） |
+
+| 自监控与保留 | `/health/live`、`/health/ready`、`/metrics` 指标与告警；`maintenance/prune` 支持 dry-run 清理历史数据 |
 
 更多细节见 [docs/FEATURES.md](docs/FEATURES.md)。
 
@@ -56,13 +58,27 @@ uvicorn app.main:app --host 127.0.0.1 --port 8081
 DEMO_ROLE=operator DEMO_RISK_BYPASS=true uvicorn app.main:app --host 127.0.0.1 --port 8081
 ```
 
+### 使用 PostgreSQL（生产 / 并发推荐）
+
+```bash
+sudo -u postgres psql -c "CREATE USER artisan WITH PASSWORD 'change-me';" \\
+                      -c "CREATE DATABASE aiops_artisan OWNER artisan;"
+export DATABASE_URL='postgresql+psycopg://artisan:change-me@127.0.0.1:5432/aiops_artisan'
+cd backend && uvicorn app.main:app --host 127.0.0.1 --port 8081
+# 启动时自动执行 alembic upgrade head；也可手工：alembic -c alembic.ini upgrade head
+```
+
+默认 `DATABASE_URL` 为本地 SQLite 文件，无需额外配置即可试跑；生产建议 PostgreSQL（`psycopg` + `alembic` 已在依赖内）。
+
 ### Docker
 
 ```bash
-cp backend/.env.example backend/.env   # 可选：按需修改端口/模型等配置
-docker compose up -d --build
+cp backend/.env.example backend/.env   # 可选：按需修改端口/模型/密码等配置
+docker compose up -d --build          # 默认带 PostgreSQL 16 + 应用
 # http://127.0.0.1:8081
 ```
+
+Compose 默认使用 PostgreSQL（数据卷 `artisan-pgdata`，默认密码 `artisan`，仅本地演示用）；要改用 SQLite 把 app 的 `DATABASE_URL` 改成 `sqlite:////data/aiops_artisan.db` 并挂载数据卷即可。
 
 配置项说明见 [backend/.env.example](backend/.env.example)。
 
@@ -85,16 +101,17 @@ docker compose up -d --build
 | --- | --- |
 | `viewer`（DEMO 默认） | 查看全部业务视图与访问统计；写操作 / 审批返回 403；匿名访问读接口返回 401 |
 | `operator` | viewer + 发起/审批运维指令、生成并执行自愈计划、触发扫描与巡检、维护接入配置与通知渠道 |
-| `admin` | operator + 操作审计、SSO 登录配置、LLM 接入配置 |
+| `admin` | operator + 操作审计、SSO 登录配置、LLM 接入配置、规则热编辑与回滚、通知渠道与清理维护 |
 
-前端只隐藏入口，权限由后端 `require_role` 逐个接口校验。
+前端只隐藏入口，权限由后端 `require_role` 逐个接口校验。另可在 `.env` 设置 `ADMIN_PASSWORD`，登录页出现管理员密码登录框（适合无 SSO 的单机部署；留空禁用）。
 
 ## 安全边界
 
 - 平台**不保存**生产密码、云厂商密钥、集群凭据；执行只走外部执行通道。
 - 运维指令风险三档：`low` 直执 / `medium` UI 审批 / `high` IM 签名审批（一次性 token、防重放）。
 - 回调接口签名 + 时间戳 + 已用签名表，审批中的状态不允许被回调直接置完成。
-- 默认 `AUTH_ENABLED=true`；未配置 `SESSION_SECRET` 等密钥时自动生成本地随机密钥（`backend/.runtime_secrets.json`，0600）。
+- 默认 `AUTH_ENABLED=true`、`DEMO_ROLE=viewer`、`DEMO_RISK_BYPASS=false`；未配置 `SESSION_SECRET` 等密钥时自动生成本地随机密钥（`backend/.runtime_secrets.json`，0600）。
+- 操作审计带操作人 / 角色 / IP / 请求 ID，审计表追加写防止篡改（见 Alembic 迁移）。
 - 入站 Webhook 支持 HMAC 签名（`WEBHOOK_SIGNING_SECRET` + 300s 时间窗）。
 - 发现安全问题请走 [SECURITY.md](SECURITY.md)，不要公开提交 issue。
 
@@ -114,7 +131,9 @@ LLM 不可用时全链路自动降级为规则 + 模板，不阻塞事件流。
 ## 测试
 
 ```bash
-bash scripts/run_tests.sh                 # 20 套后端测试 + 前端静态检查 + JS 语法
+bash scripts/run_tests.sh                 # 24 套后端测试 + 前端静态检查 + JS 语法
+PG_TEST_URL='postgresql+psycopg://user:pass@127.0.0.1:5432/aiops_artisan_pgtest' \
+  bash scripts/run_pg_tests.sh            # PostgreSQL 集成回归（Alembic 建表 + 核心 API，禁止指向生产库）
 WITH_SMOKE=1 bash scripts/run_tests.sh    # 追加 Playwright 前端冒烟（需本机 Chrome）
 ```
 
@@ -122,7 +141,7 @@ WITH_SMOKE=1 bash scripts/run_tests.sh    # 追加 Playwright 前端冒烟（需
 
 欢迎提交 issue、适配器实现、规则模板与界面改进，见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [ROADMAP.md](ROADMAP.md)。
 
-特别欢迎的贡献方向：外部执行器适配器（AWX / Jenkins / Terraform）、真实监控源接入、PostgreSQL 与任务队列、资源级 API key、实时推送、英文文档。
+特别欢迎的贡献方向：外部执行器适配器（AWX / Jenkins / Terraform）、真实监控源接入、异步任务队列与多副本、资源级 API key、实时推送、英文文档。
 
 ## 部署
 

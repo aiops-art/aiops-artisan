@@ -1,4 +1,6 @@
 import contextvars
+import json
+import uuid
 
 from fastapi import Header, HTTPException, Request
 
@@ -9,6 +11,9 @@ from app.core.db import SessionLocal
 ROLE_LEVELS = {"viewer": 1, "operator": 2, "admin": 3}
 # 当前请求主体（中间件按会话/服务 token 绑定；audit() 未显式传 actor 时取它）
 CURRENT_ACTOR: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_actor", default=None)
+CURRENT_ROLE: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_role", default=None)
+CURRENT_IP: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_ip", default=None)
+CURRENT_REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_request_id", default=None)
 
 
 def principal_from_request(request: Request, x_api_token: str | None = None) -> dict | None:
@@ -80,11 +85,30 @@ def require_role(min_role: str = "operator"):
     return _dep
 
 
-def audit(action: str, target: str = "", detail: str = "", actor: str | None = None) -> None:
+def _json_text(v) -> str:
+    if v is None or v == "":
+        return ""
+    if isinstance(v, str):
+        return v
+    try:
+        return json.dumps(v, ensure_ascii=False, default=str)
+    except Exception:
+        return str(v)
+
+
+def audit(action: str, target: str = "", detail: str = "", actor: str | None = None,
+          *, role: str | None = None, source_ip: str | None = None, request_id: str | None = None,
+          result: str = "ok", before=None, after=None) -> None:
     actor = actor or CURRENT_ACTOR.get() or settings.operator_name or "system"
+    role = role or CURRENT_ROLE.get() or ""
+    source_ip = source_ip or CURRENT_IP.get() or ""
+    request_id = request_id or CURRENT_REQUEST_ID.get() or uuid.uuid4().hex[:16]
     db = SessionLocal()
     try:
-        db.add(AuditLog(action=action, target=target, detail=detail, actor=actor))
+        db.add(AuditLog(action=action, target=target, detail=detail, actor=actor,
+                        role=role, source_ip=source_ip, request_id=request_id,
+                        result=result or "ok",
+                        before_json=_json_text(before), after_json=_json_text(after)))
         db.commit()
     finally:
         db.close()

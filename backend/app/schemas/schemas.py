@@ -120,6 +120,12 @@ class AuditLogOut(BaseModel):
     action: str
     target: str
     actor: str
+    role: str = ""
+    source_ip: str = ""
+    request_id: str = ""
+    result: str = "ok"
+    before_json: str = ""
+    after_json: str = ""
     detail: str
     created_at: datetime
 

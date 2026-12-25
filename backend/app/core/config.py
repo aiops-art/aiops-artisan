@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     demo_risk_bypass: bool = False       # true 才允许未配置通知渠道时用 demo-approve 模拟高危审批（仅本地演示）
     demo_session_ttl_hours: int = 4       # DEMO 会话有效期（短于普通会话）
     demo_login_max_per_10min: int = 10     # 单 IP 10 分钟内 DEMO 登录次数上限
+    admin_password: str = ""            # 管理员密码登录（设置后可在登录页输入密码获取 admin 会话；留空禁用）
     incident_reopen_cooldown_minutes: int = 5  # 已解决事件在冷却期内同源复发 → 重开而非新建
     ops_precheck_probe: bool = False     # true 时运维指令预检对 ssh 模板做 TCP 可达探测
     ops_ssh_probe_port: int = 22

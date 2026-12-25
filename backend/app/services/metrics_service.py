@@ -1,6 +1,7 @@
 """平台自身指标（Prometheus 文本格式）：/metrics 抓取。"""
 import os
 import time
+from pathlib import Path
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -72,5 +73,31 @@ def render(db: Session) -> str:
         except OSError:
             db_size = 0
     add("aiops_db_size_bytes", "SQLite database file size in bytes", "gauge", [("", db_size)])
+
+    from sqlalchemy import text as _text
+    try:
+        db.execute(_text("SELECT 1"))
+        healthy = 1
+    except Exception:
+        healthy = 0
+    add("aiops_db_healthy", "Database reachability (1=ok)", "gauge", [("", healthy)])
+
+    try:
+        mem = {}
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            k, _, rest = line.partition(":")
+            mem[k] = float(rest.strip().split()[0])
+        avail = mem.get("MemAvailable", 0) * 1024
+        add("aiops_host_mem_available_bytes", "Host available memory in bytes", "gauge", [("", avail)])
+    except Exception:
+        pass
+
+    try:
+        st = os.statvfs("/")
+        free = st.f_bavail * st.f_frsize
+        add("aiops_host_disk_free_bytes", "Host root filesystem free bytes", "gauge", [("", free)])
+    except Exception:
+        pass
+
     lines.append("")
     return "\n".join(lines)

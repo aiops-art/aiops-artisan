@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.db import get_db
-from app.core.security import require_token, audit, require_role
+from app.core.security import require_token, audit, require_role, ROLE_LEVELS, CURRENT_ROLE
 from app.models.models import Incident, RemediationPlan, RemediationAction
 from app.schemas.schemas import RemediationPlanIn, ApproveIn, RejectIn, RecordResultIn
 from app.services import executor_service, notifier, precheck_service, remediation_service as svc, risk_approval
@@ -134,20 +134,34 @@ def _risk_approval_request(db: Session, plan: RemediationPlan, high: list[Remedi
     }
 
 
+def _require_admin_for_high_risk(db: Session, plan: RemediationPlan):
+    acts = _actions_of(db, plan.id)
+    has_high = any((a.risk == "high" or not a.executable) and a.status in ("pending", "manual_required") for a in acts)
+    if has_high:
+        role = CURRENT_ROLE.get() or ("admin" if not settings.auth_enabled else "viewer")
+        if ROLE_LEVELS.get(role,0) < ROLE_LEVELS["admin"]:
+            raise HTTPException(status_code=403, detail="包含高危/非白名单动作，仅 admin 可审批/执行")
+
+
 @router.post("/remediation/plans/{plan_id}/approve", dependencies=[Depends(require_role("operator"))])
 def approve_remediation_plan(plan_id: int, payload: ApproveIn, db: Session = Depends(get_db)):
     plan = _get_plan(db, plan_id)
     from app.services import change_window_service
     _inc = db.get(Incident, plan.incident_id) if getattr(plan, "incident_id", None) else None
+    if plan.mode == "executable" and not plan.incident_id:
+        raise HTTPException(status_code=400, detail="L1 可执行计划必须绑定 incident_id")
+    _require_admin_for_high_risk(db, plan)
     _ok, _why = change_window_service.check_write_allowed(db, _inc.service if _inc else None)
     if not _ok:
-        audit("remediation.blocked_window", str(plan_id), detail=_why[:200])
+        audit("remediation.blocked_window", str(plan_id), detail=_why[:200], result="blocked")
         raise HTTPException(status_code=409, detail=_why)
+    before = {"status": plan.status}
     try:
         svc.approve_plan(db, plan, approved_by=payload.approved_by)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    audit("remediation.approve", str(plan_id), detail=f"by={payload.approved_by} comment={payload.comment}"[:200])
+    audit("remediation.approve", str(plan_id), detail=f"by={payload.approved_by} comment={payload.comment}"[:200],
+          before=before, after={"status": plan.status, "approved_by": plan.approved_by})
     # L1 受控执行：常规动作按审批结果投递；高危动作必须走 IM 人工审批后才能继续
     if plan.mode == "executable":
         acts = _actions_of(db, plan.id)
@@ -324,9 +338,20 @@ async def risk_approval_confirm(plan_id: int, request: Request, db: Session = De
         return _decision_page("参数错误", "decision 必须是 approve 或 reject", status_code=400)
     if not approver:
         return _decision_page("缺少审批人", "必须填写审批人标识后才能提交。", status_code=400)
+    # 高危审批：有登录会话时要求 admin；IM 签名链接无会话时必须命中审批人白名单（R2 控制）
+    role = CURRENT_ROLE.get()
     whitelist = [x.strip().lower() for x in (settings.risk_approval_approvers or "").split(",") if x.strip()]
+    if role:
+        if ROLE_LEVELS.get(role,0) < ROLE_LEVELS["admin"]:
+            audit("remediation.risk_approval_denied", str(plan_id), detail=f"approver={approver} role={role} need=admin", result="denied")
+            return _decision_page("无审批权限", f"高危审批需要 admin 角色（当前 {role}）。", status_code=403)
+    else:
+        # 无会话（IM链接）场景：必须配置白名单并命中，避免匿名签名链接被转发滥用
+        if not whitelist:
+            audit("remediation.risk_approval_denied", str(plan_id), detail="no session and no approver whitelist", result="denied")
+            return _decision_page("无审批权限", "高危审批未配置审批人白名单（RISK_APPROVAL_APPROVERS），拒绝无会话审批。", status_code=403)
     if whitelist and approver.lower() not in whitelist:
-        audit("remediation.risk_approval_denied", str(plan_id), detail=f"approver={approver} not in whitelist")
+        audit("remediation.risk_approval_denied", str(plan_id), detail=f"approver={approver} not in whitelist", result="denied")
         return _decision_page("无审批权限", f"审批人「{approver}」不在白名单内，请联系管理员。", status_code=403)
     plan = _get_plan(db, plan_id)
     ra = dict((plan.result or {}).get("risk_approval") or {})
@@ -364,19 +389,22 @@ async def remediation_callback(plan_id: int, request: Request, x_signature: str 
     """外部执行器回调执行结果（HMAC-SHA256 验签，头 X-Signature）。"""
     raw = await request.body()
     if not settings.remediation_signing_secret or not executor_service.verify(settings.remediation_signing_secret, raw, x_signature):
+        audit("remediation.callback_denied", str(plan_id), detail="invalid signature", result="denied")
         raise HTTPException(status_code=401, detail="Invalid signature")
     try:
         data = json.loads(raw.decode("utf-8") or "{}")
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid JSON body")
     plan = _get_plan(db, plan_id)
+    before={"status": plan.status}
     items = data.get("items") or []
     try:
         svc.record_result(db, plan, items, executed_by=(data.get("executed_by") or "external-executor"))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     audit("remediation.callback", str(plan_id),
-          detail=f"by={data.get('executed_by')} items={[(i.get('action_id'), i.get('status')) for i in items]}"[:200])
+          detail=f"by={data.get('executed_by')} items={[(i.get('action_id'), i.get('status')) for i in items]}"[:200],
+          before=before, after={"status": plan.status})
     return _plan_full(db, plan)
 
 
@@ -385,11 +413,13 @@ def reject_remediation_plan(plan_id: int, payload: RejectIn, db: Session = Depen
     plan = _get_plan(db, plan_id)
     if not payload.reason.strip():
         raise HTTPException(status_code=400, detail="reason is required")
+    before={"status": plan.status}
     try:
         svc.reject_plan(db, plan, rejected_by=payload.rejected_by, reason=payload.reason)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    audit("remediation.reject", str(plan_id), detail=f"by={payload.rejected_by} reason={payload.reason}"[:200])
+    audit("remediation.reject", str(plan_id), detail=f"by={payload.rejected_by} reason={payload.reason}"[:200],
+          before=before, after={"status": plan.status, "reason": payload.reason})
     return _plan_full(db, plan)
 
 

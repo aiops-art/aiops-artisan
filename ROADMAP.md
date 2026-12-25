@@ -1,6 +1,6 @@
 # Roadmap
 
-AIOps Artisan 当前是 `v0.1.x` 演示原型，目标是逐步做成一个可自部署、可演示、可扩展的 AIOps 参考平台。欢迎认领下面任何一项（开 issue 或在对应 issue 下留言）。
+AIOps Artisan 当前是 `v0.2.x` 演示原型，目标是逐步做成一个可自部署、可演示、可扩展的 AIOps 参考平台。欢迎认领下面任何一项（开 issue 或在对应 issue 下留言）。
 
 ## v0.2 — 真实执行与接入
 
@@ -13,10 +13,10 @@ AIOps Artisan 当前是 `v0.1.x` 演示原型，目标是逐步做成一个可�
 
 ## v0.3 — 数据与规模
 
-- [ ] PostgreSQL 支持（SQLAlchemy 模型与迁移脚本）
+- [x] PostgreSQL 支持（Alembic 迁移，启动自动升级；已落地）
 - [ ] 异步任务队列（执行指令 / 报告生成后台 worker + 重试）
 - [ ] 资源级 API Key scope（只读、按模块、按环境）
-- [ ] `/metrics` 自监控 + 日志结构化
+- [x] `/metrics` 自监控 + 日志结构化（基础指标与健康检查已落地）
 - [ ] 并发与压测报告
 
 ## v0.4 — 体验与生态

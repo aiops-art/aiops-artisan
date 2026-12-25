@@ -107,8 +107,10 @@ check("medium.reject_no_exec", r.status_code == 400)
 # ---- 高危：IM 审批（未配置渠道 → 演示模拟） ----
 notify_mode["sent"] = False
 notify_calls.clear()
+# R2 写操作必须绑定事件
+db = SessionLocal(); inc = Incident(title="ops-test", severity="warning", status="open", service="nginx"); db.add(inc); db.commit(); db.refresh(inc); inc_id=inc.id; db.close()
 r = client.post("/api/ops/runs", json={"template_id": "restart_service", "target": "web-01",
-                                       "params": {"service": "nginx"}, "requested_by": "alice"})
+                                       "params": {"service": "nginx"}, "requested_by": "alice", "incident_id": inc_id})
 hi = r.json()
 check("high.pending", hi["status"] == "pending_approval" and hi["risk"] == "high")
 check("high.notify_called", len(notify_calls) == 1 and "高危运维指令待审批" in notify_calls[0]["title"] and "通过: http" in notify_calls[0]["text"])
@@ -126,7 +128,7 @@ check("high.ansible_output", "PLAY RECAP" in d["output"] and "ansible-playbook p
 notify_mode["sent"] = True
 notify_calls.clear()
 r = client.post("/api/ops/runs", json={"template_id": "restart_service", "target": "web-02",
-                                       "params": {"service": "redis"}, "requested_by": "alice"})
+                                       "params": {"service": "redis"}, "requested_by": "alice", "incident_id": inc_id})
 hi2 = r.json()
 text = notify_calls[-1]["text"]
 m = re.search(r"通过: (http\S+)", text)
@@ -160,7 +162,7 @@ r = client.post(f"/api/ops/runs/{hi2['id']}/risk-approval/confirm", data={"decis
 check("link.replay_post", r.status_code == 409)
 
 # 驳回链接
-r = client.post("/api/ops/runs", json={"template_id": "restart_service", "target": "web-03", "params": {"service": "redis"}})
+r = client.post("/api/ops/runs", json={"template_id": "restart_service", "target": "web-03", "params": {"service": "redis"}, "incident_id": inc_id})
 hi3 = r.json()
 text = notify_calls[-1]["text"]
 reject_url = re.search(r"驳回: (http\S+)", text).group(1)
@@ -191,7 +193,7 @@ check("list.desc", r.json()["runs"][0]["id"] > r.json()["runs"][1]["id"])
 
 # ---- 外部执行器 + 回调 ----
 notify_mode["sent"] = True
-r = client.post("/api/ops/runs", json={"template_id": "restart_service", "target": "web-04", "params": {"service": "nginx"}})
+r = client.post("/api/ops/runs", json={"template_id": "restart_service", "target": "web-04", "params": {"service": "nginx"}, "incident_id": inc_id})
 ext = r.json()
 approve_url = re.search(r"通过: (http\S+)", notify_calls[-1]["text"]).group(1)
 
@@ -228,7 +230,7 @@ r = client.post(f"/api/ops/runs/{ext['id']}/callback", content=raw, headers={"Co
 check("ext.callback_replay_409", r.status_code == 409, str(r.status_code))
 # 待审批指令不接受回调（绕过审批被堵）
 notify_mode["sent"] = True
-r = client.post("/api/ops/runs", json={"template_id": "restart_service", "target": "web-05", "params": {"service": "nginx"}})
+r = client.post("/api/ops/runs", json={"template_id": "restart_service", "target": "web-05", "params": {"service": "nginx"}, "incident_id": inc_id})
 pend = r.json()
 raw2 = json.dumps({"output": "hack", "exit_code": 0}).encode()
 sig2 = hmac.new(b"cb-secret", raw2, hashlib.sha256).hexdigest()

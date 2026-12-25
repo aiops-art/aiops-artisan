@@ -89,6 +89,12 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(128))
     target: Mapped[str] = mapped_column(String(255), default="")
     actor: Mapped[str] = mapped_column(String(128), default="system")
+    role: Mapped[str] = mapped_column(String(32), default="")
+    source_ip: Mapped[str] = mapped_column(String(64), default="")
+    request_id: Mapped[str] = mapped_column(String(64), default="")
+    result: Mapped[str] = mapped_column(String(32), default="ok")
+    before_json: Mapped[str] = mapped_column(Text, default="")
+    after_json: Mapped[str] = mapped_column(Text, default="")
     detail: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
@@ -173,6 +179,25 @@ class ChangeEvent(Base):
     url: Mapped[str] = mapped_column(String(512), default="")
     occurred_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
     meta: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+
+class ConfigVersion(Base):
+    """Config/rule version history for diff, rollback, audit."""
+    __tablename__ = "config_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    kind: Mapped[str] = mapped_column(String(64), index=True)
+    resource_id: Mapped[str] = mapped_column(String(128), default="", index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    action: Mapped[str] = mapped_column(String(32), default="update")
+    actor: Mapped[str] = mapped_column(String(128), default="system")
+    reason: Mapped[str] = mapped_column(String(255), default="")
+    ticket: Mapped[str] = mapped_column(String(128), default="")
+    before_text: Mapped[str] = mapped_column(Text, default="")
+    after_text: Mapped[str] = mapped_column(Text, default="")
+    diff_text: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 

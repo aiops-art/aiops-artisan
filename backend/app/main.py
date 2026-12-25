@@ -16,9 +16,11 @@ from app.api.insight_routes import router as insight_router
 from app.api.webhook_routes import router as webhook_router
 from app.api.integration_routes import router as integration_router
 from app.api.metrics_routes import router as metrics_router
+from app.api.rules_routes import router as rules_router
 from app.api.notify_routes import router as notify_router
 
-Base.metadata.create_all(bind=engine)
+from app.core.migrate import upgrade_head
+upgrade_head()
 
 
 def _ensure_columns() -> None:
@@ -53,12 +55,13 @@ def _strip_title_prefixes() -> None:
         with engine.begin() as conn:
             for table in ("incidents", "remediation_plans", "ai_reports"):
                 try:
-                    rows = conn.exec_driver_sql(f"SELECT id, title FROM {table}").fetchall()
+                    from sqlalchemy import text as _text
+                    rows = conn.execute(_text(f"SELECT id, title FROM {table}")).fetchall()
                 except Exception:
                     continue
                 for rid, title in rows:
                     if title and pat.search(title):
-                        conn.exec_driver_sql(f"UPDATE {table} SET title=? WHERE id=?", (pat.sub("", title).strip(), rid))
+                        conn.execute(_text(f"UPDATE {table} SET title=:title WHERE id=:rid"), {"title": pat.sub("", title).strip(), "rid": rid})
     except Exception as e:  # 迁移失败不阻断启动
         print(f"[migrate] strip title prefixes skipped: {e}")
 
@@ -93,20 +96,29 @@ async def _auth_read_gate(request, call_next):
 
 @app.middleware("http")
 async def _bind_actor_context(request, call_next):
-    """把请求身份（会话/服务 token）绑定到审计上下文：audit() 自动记录操作人真实身份。"""
-    from app.core.security import CURRENT_ACTOR, principal_from_request
+    """把请求身份（会话/服务 token）绑定到审计上下文：audit() 自动记录操作人真实身份/角色/IP/请求ID。"""
+    import uuid
+    from app.core.security import CURRENT_ACTOR, CURRENT_ROLE, CURRENT_IP, CURRENT_REQUEST_ID, principal_from_request
+    rid = (request.headers.get("x-request-id") or uuid.uuid4().hex[:16])[:64]
+    ip = (request.headers.get("x-real-ip") or (request.client.host if request.client else "") or "")[:64]
     try:
         p = principal_from_request(request)
-        tok = CURRENT_ACTOR.set(p["name"] if p else None)
+        tok_a = CURRENT_ACTOR.set(p["name"] if p else (settings.operator_name if not settings.auth_enabled else None))
+        tok_r = CURRENT_ROLE.set(str(p.get("role") or "") if p else ("admin" if not settings.auth_enabled else ""))
+        tok_i = CURRENT_IP.set(ip)
+        tok_id = CURRENT_REQUEST_ID.set(rid)
     except Exception:
-        tok = CURRENT_ACTOR.set(None)
+        tok_a = CURRENT_ACTOR.set(None); tok_r = CURRENT_ROLE.set(None); tok_i = CURRENT_IP.set(ip); tok_id = CURRENT_REQUEST_ID.set(rid)
     try:
-        return await call_next(request)
+        resp = await call_next(request)
+        resp.headers["X-Request-Id"] = rid
+        return resp
     finally:
-        try:
-            CURRENT_ACTOR.reset(tok)
-        except Exception:
-            CURRENT_ACTOR.set(None)
+        for var, tok in ((CURRENT_ACTOR, locals().get('tok_a')), (CURRENT_ROLE, locals().get('tok_r')), (CURRENT_IP, locals().get('tok_i')), (CURRENT_REQUEST_ID, locals().get('tok_id'))):
+            try:
+                if tok is not None: var.reset(tok)
+            except Exception:
+                pass
 
 
 @app.middleware("http")
@@ -130,6 +142,7 @@ app.include_router(webhook_router, prefix="/api")
 app.include_router(integration_router, prefix="/api")
 app.include_router(notify_router, prefix="/api")
 app.include_router(metrics_router)
+app.include_router(rules_router)
 
 
 

@@ -20,6 +20,7 @@ os.environ["OPS_ANSIBLE_TIMEOUT"] = "60"
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
+from app.core.db import SessionLocal  # noqa: E402
 from app.core.config import settings  # noqa: E402
 from app.services import ansible_worker, notifier  # noqa: E402
 
@@ -50,8 +51,9 @@ check("worker.path_guard", ansible_worker._resolve_playbook("../services/ops_ser
 notifier.notify_text = lambda db, title, text, **kw: {"sent": False, "provider": None, "reason": "test"}
 
 # 1) 真实 ansible-playbook 执行（高危 + 演示审批）
+db = SessionLocal(); from app.models.models import Incident; inc=Incident(title='ansible-test',severity='warning',status='open',service='nginx'); db.add(inc); db.commit(); db.refresh(inc); inc_id=inc.id; db.close()
 r = client.post("/api/ops/runs", json={"template_id": "restart_service", "target": "web-01",
-                                       "params": {"service": "nginx"}, "requested_by": "alice"})
+                                       "params": {"service": "nginx"}, "requested_by": "alice", "incident_id": inc_id})
 run = r.json()
 check("api.pending", r.status_code == 200 and run["status"] == "pending_approval" and run["risk"] == "high")
 r = client.post(f"/api/ops/runs/{run['id']}/demo-approve")
@@ -70,7 +72,7 @@ check("ansible.duration", done["duration_ms"] >= 800, str(done["duration_ms"]))
 
 # 2) playbook assert 拦截核心服务 sshd（真实失败路径）
 r = client.post("/api/ops/runs", json={"template_id": "restart_service", "target": "web-01",
-                                       "params": {"service": "sshd"}, "requested_by": "alice"})
+                                       "params": {"service": "sshd"}, "requested_by": "alice", "incident_id": inc_id})
 bad = r.json()
 r = client.post(f"/api/ops/runs/{bad['id']}/demo-approve")
 bad2 = r.json()

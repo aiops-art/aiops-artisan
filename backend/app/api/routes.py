@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Response
+from pydantic import BaseModel
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
@@ -295,7 +296,7 @@ def rescore_incident(incident_id: int, db: Session = Depends(get_db)):
     alerts = db.query(Alert).filter(Alert.incident_id == incident.id).all()
     latest = sorted(alerts, key=lambda a: a.starts_at)[-1] if alerts else None
     if latest:
-        root_cause, confidence, summary, suggestion = _rca(latest, len(alerts))
+        root_cause, confidence, summary, suggestion = _rca(db, latest, len(alerts))
         incident.root_cause = root_cause
         incident.confidence = min(95, confidence + min(len(alerts), 10))
         incident.summary = summary
@@ -497,7 +498,12 @@ def get_feedback(incident_id: int, db: Session = Depends(get_db)):
 
 @router.get("/analytics/noise")
 def analytics_noise(days: int = 7, db: Session = Depends(get_db)):
-    return noise_analytics(db, days=max(1, min(days, 90)))
+    from app.services import noise_reducer
+    d = max(1, min(days, 90))
+    res = noise_analytics(db, days=d)
+    res["similarity_clusters"] = noise_reducer.cluster_alerts(db, days=d)
+    res["feedback_weights"] = noise_reducer.feedback_weights(db, days=d)
+    return res
 
 
 from app.api.webhook_routes import verify_webhook_signature as _verify_webhook_signature  # noqa: E402
@@ -528,7 +534,11 @@ def create_runbook(payload: RunbookIn, db: Session = Depends(get_db)):
     db.add(rb)
     db.commit()
     db.refresh(rb)
-    audit("runbook.create", rb.name)
+    from app.services import config_version_service as cvs
+    snap = payload.model_dump()
+    cvs.record(db, kind="runbook", resource_id=str(rb.id), action="create", actor="operator",
+               before_text="", after_text=str(snap), reason="", ticket="")
+    audit("runbook.create", rb.name, after=snap)
     return rb
 
 
@@ -537,11 +547,59 @@ def update_runbook(runbook_id: int, payload: RunbookIn, db: Session = Depends(ge
     rb = db.get(Runbook, runbook_id)
     if not rb:
         raise HTTPException(status_code=404, detail="Runbook not found")
+    before = {"name": rb.name, "service": rb.service, "symptom": rb.symptom, "steps_md": rb.steps_md}
     for k, v in payload.model_dump().items():
         setattr(rb, k, v)
     db.commit()
     db.refresh(rb)
-    audit("runbook.update", rb.name)
+    from app.services import config_version_service as cvs
+    after = {"name": rb.name, "service": rb.service, "symptom": rb.symptom, "steps_md": rb.steps_md}
+    cvs.record(db, kind="runbook", resource_id=str(rb.id), action="update", actor="operator",
+               before_text=str(before), after_text=str(after), reason="", ticket="")
+    audit("runbook.update", rb.name, before=before, after=after)
+    return rb
+
+
+class RunbookRollbackIn(BaseModel):
+    version: int
+    reason: str = ""
+    ticket: str = ""
+
+
+@router.get("/runbooks/{runbook_id}/versions", dependencies=[Depends(require_role("operator"))])
+def list_runbook_versions(runbook_id: int, limit: int = 50, db: Session = Depends(get_db)):
+    if not db.get(Runbook, runbook_id):
+        raise HTTPException(status_code=404, detail="Runbook not found")
+    from app.services import config_version_service as cvs
+    items = cvs.list_versions(db, kind="runbook", resource_id=str(runbook_id), limit=limit)
+    return {"items": [cvs.to_dict(v) for v in items]}
+
+
+@router.post("/runbooks/{runbook_id}/rollback", dependencies=[Depends(require_role("admin"))])
+def rollback_runbook(runbook_id: int, payload: RunbookRollbackIn, db: Session = Depends(get_db)):
+    rb = db.get(Runbook, runbook_id)
+    if not rb:
+        raise HTTPException(status_code=404, detail="Runbook not found")
+    from app.services import config_version_service as cvs
+    v = cvs.get_version(db, kind="runbook", version=payload.version, resource_id=str(runbook_id))
+    if not v:
+        raise HTTPException(status_code=404, detail="version not found")
+    import ast
+    try:
+        snap = ast.literal_eval(v.after_text or "{}")
+        if not isinstance(snap, dict):
+            raise ValueError("bad snapshot")
+    except Exception:
+        raise HTTPException(status_code=400, detail="历史版本快照不可解析")
+    before = {"name": rb.name, "service": rb.service, "symptom": rb.symptom, "steps_md": rb.steps_md}
+    for k in ("name","service","symptom","steps_md"):
+        if k in snap:
+            setattr(rb, k, snap[k])
+    db.commit(); db.refresh(rb)
+    after = {"name": rb.name, "service": rb.service, "symptom": rb.symptom, "steps_md": rb.steps_md}
+    cvs.record(db, kind="runbook", resource_id=str(rb.id), action="rollback", actor="admin",
+               before_text=str(before), after_text=str(after), reason=payload.reason, ticket=payload.ticket)
+    audit("runbook.rollback", rb.name, detail=f"to v{payload.version}", before=before, after=after, result="ok")
     return rb
 
 
@@ -551,9 +609,13 @@ def delete_runbook(runbook_id: int, db: Session = Depends(get_db)):
     if not rb:
         raise HTTPException(status_code=404, detail="Runbook not found")
     name = rb.name
+    before = {"name": rb.name, "service": rb.service, "symptom": rb.symptom, "steps_md": rb.steps_md}
+    from app.services import config_version_service as cvs
+    cvs.record(db, kind="runbook", resource_id=str(rb.id), action="delete", actor="operator",
+               before_text=str(before), after_text="", reason="", ticket="")
     db.delete(rb)
     db.commit()
-    audit("runbook.delete", name)
+    audit("runbook.delete", name, before=before, result="ok")
     return {"ok": True}
 
 
@@ -571,9 +633,9 @@ def get_settings_public(db: Session = Depends(get_db)):
     return {"operator": settings.operator_name, "data_mode": _data_mode(db), "auth_enabled": settings.auth_enabled}
 
 
-@router.get("/analytics/traffic", dependencies=[Depends(require_role("viewer"))])
+@router.get("/analytics/traffic", dependencies=[Depends(require_role("operator"))])
 def analytics_traffic(days: int = 7):
-    """访问量统计（解析 nginx access log）：PV / UV / API / 状态码 / Top 路径与 IP。"""
+    """访问量统计（解析 nginx access log）：PV / UV / API / 状态码 / Top 路径与 IP（operator+）。"""
     return traffic_service.overview(days)
 
 
@@ -645,12 +707,46 @@ def test_notify():
 
 
 @router.get("/audit", response_model=list[AuditLogOut], dependencies=[Depends(require_role("admin"))])
-def list_audit(limit: int = 100, offset: int = 0, response: Response = None, db: Session = Depends(get_db)):
+def list_audit(limit: int = 100, offset: int = 0, action: str = "", result: str = "", actor: str = "",
+               response: Response = None, db: Session = Depends(get_db)):
     q = db.query(AuditLog)
+    if action:
+        q = q.filter(AuditLog.action.contains(action))
+    if result:
+        q = q.filter(AuditLog.result == result)
+    if actor:
+        q = q.filter(AuditLog.actor.contains(actor))
     total = q.count()
     if response is not None:
         response.headers["X-Total-Count"] = str(total)
     return q.order_by(AuditLog.created_at.desc()).offset(max(offset, 0)).limit(min(limit, 500)).all()
+
+
+@router.get("/config-versions", dependencies=[Depends(require_role("operator"))])
+def list_config_versions(kind: str = "", resource_id: str = "", limit: int = 50, db: Session = Depends(get_db)):
+    q = db.query(ConfigVersion)
+    if kind:
+        q = q.filter(ConfigVersion.kind == kind)
+    if resource_id:
+        q = q.filter(ConfigVersion.resource_id == str(resource_id))
+    rows = q.order_by(ConfigVersion.created_at.desc(), ConfigVersion.id.desc()).limit(min(max(limit, 1), 200)).all()
+    return {"items": [
+        {"id": r.id, "kind": r.kind, "resource_id": r.resource_id, "version": r.version,
+         "action": r.action, "actor": r.actor, "reason": r.reason, "ticket": r.ticket,
+         "created_at": r.created_at.isoformat() if r.created_at else None, "diff_text": r.diff_text or ""}
+        for r in rows
+    ]}
+
+
+@router.get("/config-versions/{version_id}", dependencies=[Depends(require_role("operator"))])
+def get_config_version(version_id: int, db: Session = Depends(get_db)):
+    r = db.get(ConfigVersion, version_id)
+    if not r:
+        raise HTTPException(status_code=404, detail="Config version not found")
+    return {"id": r.id, "kind": r.kind, "resource_id": r.resource_id, "version": r.version,
+            "action": r.action, "actor": r.actor, "reason": r.reason, "ticket": r.ticket,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+            "diff_text": r.diff_text or "", "before_text": r.before_text or "", "after_text": r.after_text or ""}
 
 
 @router.post("/demo/seed", dependencies=[Depends(require_role("admin"))])

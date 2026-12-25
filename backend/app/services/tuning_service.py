@@ -54,10 +54,22 @@ def suggestions(db: Session, days: int = 30) -> dict:
                 "payload": None,
             })
     total = len(fp) + len(tp)
+    fp_rate = round(len(fp) * 100 / max(1, total), 1) if total else 0
+    from app.services import feedback_tuning
+    penalty = feedback_tuning.penalty_for(feedback_tuning.feedback_stats(db, days=days))
+    if penalty and not any(x["type"] == "confidence_adjustment" for x in out):
+        out.append({
+            "type": "confidence_adjustment",
+            "key": "feedback:confidence_penalty",
+            "title": f"误报反馈已回流：RCA 置信度自动下调 {penalty} 分",
+            "message": f"近 {days} 天全局误报率 {fp_rate}%（{len(fp)} 误报 / {len(tp)} 有效），新事件 RCA 置信度将按服务/根因误报率下调（最多 25 分）。",
+            "evidence": {"false_positive_rate": fp_rate, "penalty": penalty},
+            "payload": None,
+        })
     return {
         "window_days": days,
-        "totals": {"false_positive": len(fp), "true_positive": len(tp),
-                   "false_positive_rate": round(len(fp) * 100 / max(1, total), 1) if total else 0},
+        "totals": {"false_positive": len(fp), "true_positive": len(tp), "false_positive_rate": fp_rate},
+        "confidence_penalty": penalty,
         "suggestions": out,
     }
 

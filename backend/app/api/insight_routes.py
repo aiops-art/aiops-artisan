@@ -73,6 +73,14 @@ class TuningApplyIn(BaseModel):
     reason: str = ""
 
 
+@router.get("/analytics/feedback-tuning")
+def feedback_tuning_stats(days: int = 30, service: str | None = None, db: Session = Depends(get_db)):
+    """误报反馈对 RCA 置信度的回流权重与样本统计。"""
+    from app.services import feedback_tuning
+    stats = feedback_tuning.feedback_stats(db, service=service, days=days)
+    return {**stats, "penalty": feedback_tuning.penalty_for(stats)}
+
+
 @router.get("/analytics/tuning-suggestions")
 def tuning_suggestions(days: int = 30, db: Session = Depends(get_db)):
     """误报反馈回流：按 (service, alertname) 聚合误报反馈，生成静默草稿/阈值建议。"""

@@ -2,8 +2,12 @@ fastapi==0.162.5
 uvicorn==0.44.0
 sqlalchemy==2.0.59
 pydantic==2.12.5
-pydantic-settings==2.13.1
+pydantic-settings==2.16.4
 PyYAML==6.0.3
 httpx==0.28.1
 reportlab==5.1.0
-python-multipart==0.0.26
+python-multipart==0.0.37
+psycopg[binary]==3.2.9
+alembic==1.16.5
+pillow==13.0.0
+setuptools==84.2.1

@@ -26,6 +26,7 @@ class OpsRunIn(BaseModel):
     params: dict | None = None
     incident_id: int | None = None
     requested_by: str | None = None
+    dry_run: bool = False
 
 
 class OpsApproveIn(BaseModel):
@@ -95,7 +96,7 @@ def list_ops_commands():
 def create_ops_run(body: OpsRunIn, db: Session = Depends(get_db)):
     requested_by = (body.requested_by or "").strip() or settings.operator_name
     try:
-        run = svc.create_run(db, body.template_id, body.target, body.params, requested_by, body.incident_id)
+        run = svc.create_run(db, body.template_id, body.target, body.params, requested_by, body.incident_id, dry_run=body.dry_run)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     out = svc.run_to_dict(run)
