@@ -1,0 +1,6 @@
+apiVersion: v2
+name: aiops-artisan
+description: Open-source-first alert noise reduction and RCA copilot
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

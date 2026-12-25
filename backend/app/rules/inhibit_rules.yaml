@@ -1,0 +1,22 @@
+# 本地告警抑制规则：源告警存在时，抑制次生告警（照常入库/挂到源事件，不新建 Incident、不通知）
+inhibit_rules:
+  - id: node_down_suppresses_pods
+    description: 节点不可用时，抑制该集群上的 Pod 级告警
+    source:
+      alertname: NodeNotReady
+      same_cluster: true
+    targets:
+      alertnames:
+        - PodCrashLoopBackOff
+        - HighMemoryUsage
+        - HighCPUUsage
+        - HighCPUThrottling
+        - PodCrashLooping
+  - id: oom_suppresses_crash
+    description: 已有 OOMKilled 时，抑制同服务的高内存告警
+    source:
+      alertname: OOMKilled
+      same_service: true
+    targets:
+      alertnames:
+        - HighMemoryUsage

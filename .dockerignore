@@ -1,0 +1,16 @@
+.git
+.github
+.venv/
+venv/
+__pycache__/
+*.pyc
+backend/.env
+backend/.env.*
+backend/.runtime_secrets.json
+backend/*.db
+backend/.ansible_runs/
+backups/
+docs/assets/
+*.log
+.DS_Store
+node_modules/

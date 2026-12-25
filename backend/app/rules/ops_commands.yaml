@@ -1,0 +1,66 @@
+# 运维指令模板白名单：只允许按模板执行，参数会做注入校验；platform 不存 SSH 密码/kubeconfig
+- id: disk_usage
+  name: 查看磁盘使用率
+  type: ssh
+  target_kind: host
+  command: "df -hT -x tmpfs"
+  risk: low
+  readonly: true
+  timeout_sec: 15
+  description: 只读，查看目标主机磁盘挂载与使用率
+
+- id: service_status
+  name: 查看 systemd 服务状态
+  type: ssh
+  target_kind: host
+  command: "systemctl status {{service}} --no-pager"
+  params: [service]
+  risk: low
+  readonly: true
+  timeout_sec: 15
+  description: 只读，查看服务运行状态
+
+- id: k8s_pods
+  name: 查看 Namespace 下的 Pod
+  type: kubectl
+  target_kind: cluster
+  command: "get pods -n {{namespace}} -o wide"
+  params: [namespace]
+  risk: low
+  readonly: true
+  timeout_sec: 20
+  description: 只读，列出 Pod 状态
+
+- id: restart_pod
+  name: 滚动重启 Deployment
+  type: kubectl
+  target_kind: cluster
+  command: "rollout restart deploy/{{service}} -n {{namespace}}"
+  params: [service, namespace]
+  risk: medium
+  readonly: false
+  timeout_sec: 60
+  description: 写入操作，UI 审批后执行
+  rollback: "kubectl rollout undo deploy/{{service}} -n {{namespace}}"
+
+- id: restart_service
+  name: 重启 systemd 服务
+  type: ansible
+  target_kind: host
+  playbook: "playbooks/restart_service.yml"
+  extra_vars: [service]
+  risk: high
+  readonly: false
+  timeout_sec: 120
+  description: 高危写入操作，必须走 IM 人工审批
+  rollback: "systemctl start {{service}}"
+
+- id: check_disk_inode
+  name: 查看 inode 使用率
+  type: ssh
+  target_kind: host
+  command: "df -i"
+  risk: low
+  readonly: true
+  timeout_sec: 15
+  description: 只读，排查 inode 耗尽

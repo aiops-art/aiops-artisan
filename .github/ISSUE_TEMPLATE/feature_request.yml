@@ -1,0 +1,35 @@
+name: 功能建议
+description: 新功能、适配器、改进想法
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景 / 想解决什么问题
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案
+      description: 如涉及外部系统（AWX / Jenkins / Terraform / 监控源），请说明对接接口与凭据放在哪一侧
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      placeholder: 怎样算完成（行为、配置项、测试）
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      multiple: true
+      options:
+        - 事件 / 告警
+        - 资产 / 拓扑
+        - 自愈 / 运维指令 / 执行器
+        - 巡检 / SLO / 报告 / 知识
+        - 权限 / 安全
+        - 前端 / 移动端
+        - 文档
+        - 其他

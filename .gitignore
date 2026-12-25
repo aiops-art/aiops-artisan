@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 本地配置与密钥（绝不入库）
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.runtime_secrets.json
+
+# 本地数据与运行产物
+*.db
+*.db-journal
+*.sqlite3
+backups/
+backend/.ansible_runs/
+*.log
+logs/
+
+# 前端/构建/编辑器
+node_modules/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.DS_Store
+.idea/
+.vscode/

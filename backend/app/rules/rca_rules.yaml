@@ -1,0 +1,111 @@
+rules:
+  - id: oom_memory
+    root_cause: 内存压力/OOM
+    confidence: 82
+    match_all: []
+    match_any:
+      - field: alertname
+        contains: ["oom", "memory", "mem"]
+      - field: text
+        contains: ["oomkilled", "out of memory", "memory limit"]
+    summary: 容器或节点内存不足导致重启/异常。
+    suggestion: |
+      1) 查看 Pod/Node 内存趋势与 limits
+      2) 检查 K8s OOMKilled 事件
+      3) 临时扩容内存或限制并发
+      4) 核对最近发布/配置变更，必要时回滚
+
+  - id: cpu_saturation
+    root_cause: CPU 饱和/限流
+    confidence: 76
+    match_all: []
+    match_any:
+      - field: alertname
+        contains: ["cpu", "throttl"]
+      - field: text
+        contains: ["cpu throttling", "cpu usage"]
+    summary: CPU 使用率过高或被 cgroup 限流，导致延迟上升。
+    suggestion: |
+      1) 查看 Top Pod/Node CPU 与 throttling 指标
+      2) 检查 HPA/副本数与 requests/limits
+      3) 限流降级或扩容
+      4) 排查热点请求与慢查询
+
+  - id: disk_issue
+    root_cause: 磁盘空间/IO 异常
+    confidence: 78
+    match_all: []
+    match_any:
+      - field: alertname
+        contains: ["disk", "filesystem", "volume"]
+      - field: text
+        contains: ["no space left", "disk full", "iowait"]
+    summary: 磁盘容量或 IO 异常影响服务稳定性。
+    suggestion: |
+      1) 检查磁盘使用率与大目录/大文件
+      2) 清理日志与临时文件
+      3) 扩容卷或迁移数据
+      4) 检查磁盘 IO 延迟与 IOPS 限流
+
+  - id: node_not_ready
+    root_cause: 节点不可用
+    confidence: 85
+    match_all: []
+    match_any:
+      - field: alertname
+        contains: ["nodenotready", "node_not_ready", "nodedown", "node_unreachable"]
+    summary: 节点异常导致其上多个 Pod 受影响。
+    suggestion: |
+      1) kubectl describe node 查看 Conditions/Events
+      2) 检查 kubelet、容器运行时与网络
+      3) 驱逐业务 Pod 并迁移
+      4) 修复或替换节点
+
+  - id: pod_crash
+    root_cause: Pod 崩溃/重启
+    confidence: 74
+    match_all: []
+    match_any:
+      - field: alertname
+        contains: ["crashloop", "podrestart", "podcrash", "restarting"]
+    summary: 应用启动失败或运行中反复崩溃。
+    suggestion: |
+      1) 确认最近镜像/配置/发布变更
+      2) kubectl logs --previous 查看崩溃栈
+      3) 检查探针、依赖与配置
+      4) 回滚镜像或配置并观察
+
+  - id: alert_storm
+    root_cause: 告警风暴/关联故障
+    confidence: 65
+    min_alert_count: 5
+    match_all: []
+    match_any: []
+    summary: 短时间多个告警聚合，可能为同一底层故障扩散。
+    suggestion: |
+      1) 优先定位共同依赖（Node/DB/网络/中间件）
+      2) 按服务影响面止血
+      3) 暂时静默次生告警，避免噪声淹没主线
+
+  - id: recent_change
+    root_cause: 疑似变更引入
+    confidence: 70
+    match_all:
+      - field: change_recent
+        equals: "true"
+    summary: 故障发生前存在相关发布/配置变更，优先怀疑变更引入。
+    suggestion: |
+      1) 对比最近变更内容与告警时间线
+      2) 必要时回滚到上一版本或上一配置
+      3) 核对环境变量/凭据/镜像标签差异
+      4) 回滚后观察 10 分钟再关闭事件
+
+fallback:
+  root_cause: 待确认
+  confidence: 45
+  summary: 证据不足，需结合指标/日志/变更进一步确认。
+  suggestion: |
+    1) 查看关联指标趋势
+    2) 查看错误日志签名
+    3) 确认最近发布/配置变更
+    4) 补充 Runbook 后重新评估

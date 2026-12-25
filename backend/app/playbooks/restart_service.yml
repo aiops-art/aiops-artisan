@@ -1,0 +1,38 @@
+---
+# 演示用 playbook：真实由 ansible-runner 在本机执行（connection=local）
+# 红线：不真正 systemctl restart，只做参数校验 + 写演练标记文件 + 输出结果
+- name: 演示：重启 systemd 服务（本机安全演练）
+  hosts: all
+  gather_facts: false
+  vars:
+    service: "{{ service | default('demo-service') }}"
+  tasks:
+    - name: 校验服务名合法（防注入 / 防核心服务）
+      ansible.builtin.assert:
+        that:
+          - service is string
+          - service | length > 0
+          - service is match('^[A-Za-z0-9_.@-]+$')
+          - service not in ['ssh', 'sshd', 'launchd', 'kernel_task']
+        fail_msg: "非法或不安全的服务名: {{ service }}"
+        success_msg: "服务名校验通过: {{ service }}"
+
+    - name: 创建演练输出目录
+      ansible.builtin.file:
+        path: /tmp/aiops-artisan-ansible
+        state: directory
+        mode: "0755"
+
+    - name: 模拟 systemctl restart（写演练标记，不触碰真实服务）
+      ansible.builtin.copy:
+        content: |
+          action=restart_service
+          service={{ service }}
+          executed_by=aiops-artisan local ansible-runner worker
+          note=演示 playbook：真实运行 ansible-playbook，但不执行真实 systemctl restart
+        dest: "/tmp/aiops-artisan-ansible/restart_{{ service }}.log"
+        mode: "0644"
+
+    - name: 输出演练结果
+      ansible.builtin.debug:
+        msg: "已演练重启服务 {{ service }}（本机 ansible-runner + connection=local，未触碰真实 systemd）"

@@ -1,0 +1,42 @@
+services:
+  aiops-artisan:
+    build: .
+    ports:
+      - "8081:8080"
+    environment:
+      APP_NAME: AIOps Artisan
+      DATABASE_URL: sqlite:////data/aiops_artisan.db
+      CORS_ORIGINS: http://localhost:8081,http://127.0.0.1:8081
+      INCIDENT_WINDOW_MINUTES: 30
+      LLM_ENABLED: "false"
+      LLM_PROVIDER: openai_compatible
+      LLM_BASE_URL: http://host.docker.internal:11434/v1
+      LLM_MODEL: qwen2.5:7b
+      LLM_API_KEY: ""
+      PROMETHEUS_URL: ""
+      LOKI_URL: ""
+      K8S_API_URL: ""
+      K8S_TOKEN: ""
+      AUTH_ENABLED: "true"
+      API_TOKEN: ""
+      DEMO_ROLE: viewer
+      DEMO_RISK_BYPASS: "false"
+      LOGIN_PAGE_ENABLED: "true"
+      NOTIFY_ENABLED: "false"
+      NOTIFY_PROVIDER: feishu
+      NOTIFY_WEBHOOK_URL: ""
+      NOTIFY_SECRET: ""
+      NOTIFY_MIN_SEVERITY: critical
+      SECURITY_TLS_TARGETS: ""
+      REMEDIATION_MODE: advice
+      CHANGE_CORRELATION_MINUTES: "60"
+      ASSET_REGIONS: cn-hangzhou
+      ASSET_DEMO_SEED: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - artisan-data:/data
+    restart: unless-stopped
+
+volumes:
+  artisan-data:

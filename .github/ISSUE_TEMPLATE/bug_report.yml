@@ -1,0 +1,41 @@
+name: Bug 报告
+description: 功能异常、报错或界面问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题描述
+      description: 发生了什么？期望是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 启动方式（本地 / Docker / 部署环境）
+        2. 登录角色（viewer / operator / admin）
+        3. 操作路径
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错 / 日志 / 截图
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / 提交
+      placeholder: v0.1.0 或 commit sha
+  - type: dropdown
+    id: env
+    attributes:
+      label: 运行环境
+      options:
+        - 本地 Python
+        - Docker Compose
+        - Kubernetes / Helm
+        - 其他

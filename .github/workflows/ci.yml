@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect \
+            --source /repo --no-git --redact --exit-code 1
+      - name: No local secrets/db committed
+        run: |
+          if git ls-files | grep -E '(^|/)(\.env$|\.runtime_secrets\.json$|[^/]+\.db$)|^backups/|^backend/\.ansible_runs/' ; then
+            echo "发现不应入库的本地文件"; exit 1
+          fi
+
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: pip install -r backend/requirements.txt
+      - name: Run backend test suites
+        run: |
+          cd backend
+          for t in tests/test_*.py; do
+            echo "== $t"
+            python3 "$t" | tail -1
+          done
+
+  frontend-static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: DOM id check + JS syntax
+        run: |
+          python3 scripts/check_frontend.py
+          node --check frontend/app.js
+
+  frontend-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps + playwright chromium
+        run: |
+          pip install -r backend/requirements.txt playwright
+          python3 -m playwright install --with-deps chromium
+      - name: Start backend and run smoke
+        env:
+          DATABASE_URL: sqlite:////tmp/ci.db
+          ASSET_DEMO_SEED: "true"
+          AUTH_ENABLED: "false"
+          CHROME_PATH: ""
+        run: |
+          (cd backend && python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8081 > /tmp/artisan.log 2>&1 &)
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8081/api/health && break; sleep 1; done
+          python3 scripts/frontend_smoke.py
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-log
+          path: /tmp/artisan.log
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t aiops-artisan:ci .
+      - name: Smoke container
+        run: |
+          docker run -d --name aiops-ci -p 8081:8080 -e ASSET_DEMO_SEED=true -e AUTH_ENABLED=false aiops-artisan:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8081/api/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8081/api/health
+          curl -sf http://127.0.0.1:8081/metrics | head -5
+          docker rm -f aiops-ci
