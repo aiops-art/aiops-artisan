@@ -21,7 +21,7 @@ def build_periodic(db: Session, days: int = 7, now: datetime | None = None) -> d
     now = now or datetime.utcnow()
     days = max(1, min(int(days), 365))
     since = now - timedelta(days=days)
-    title = f"AIOps Artisan Copilot 周期运行报告（近 {days} 天）"
+    title = f"AIOps Artisan 周期运行报告（近 {days} 天）"
     ov = slo_service.compute_overview(db, days, now)
     o = ov["overall"]
 

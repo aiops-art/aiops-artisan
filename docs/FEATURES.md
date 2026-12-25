@@ -3,7 +3,7 @@
 > 本文是模块级 API 与实现说明，内容较细，部分界面文案/入口可能随版本调整；快速上手请看仓库根目录 [README.md](../README.md)。
 
 
-开源优先的告警降噪与根因分析 Copilot：把 Prometheus Alertmanager 告警聚合成 Incident，用规则引擎 + 证据链 + Runbook 给出根因判断和处置建议。
+开源优先的智能运维平台：把 Prometheus Alertmanager 告警聚合成 Incident，用规则引擎 + 证据链 + Runbook 给出根因判断和处置建议。
 
 内建**云资产管理**能力：资产纳管（14 个 mock 资产 / 5 分组 / 1 region，`ASSET_REGIONS` 可调）、CMS 指标巡检、资产图谱、资产告警——并桥接进 Incident 引擎（超阈值指标自动成 Incident、命中 RCA 规则、匹配 Runbook、走通知渠道、指标恢复自动收敛）。
 
