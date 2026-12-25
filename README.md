@@ -5,7 +5,7 @@
 [![Release](https://img.shields.io/github/v/release/aiops-art/aiops-artisan)](https://github.com/aiops-art/aiops-artisan/releases)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](https://www.python.org/)
 
-**开源 AIOps 参考实现：告警聚合 → 根因判断 → 审批执行 → 复盘沉淀，全部可审计、可自部署（Apache-2.0）。**
+**开源 AIOps 参考实现：告警聚合 → 根因判断 → 故障自愈（审批 + 外部执行） → 复盘沉淀，全部可审计、可自部署（Apache-2.0）。**
 
 在线体验（只读 viewer 角色，无需注册）：<https://ai.aiops.art>
 
@@ -15,7 +15,7 @@ python3 -m venv .venv && source .venv/bin/activate && pip install -r backend/req
 cd backend && uvicorn app.main:app --host 127.0.0.1 --port 8081   # 打开 http://127.0.0.1:8081
 ```
 
-一个把「资产纳管 → 告警聚合 → 根因判断 → 处置审批 → 外部执行 → 复盘沉淀」串成闭环的 AIOps 开源参考实现。
+一个把「资产纳管 → 告警聚合 → 根因判断 → 故障自愈（审批 + 外部执行） → 复盘沉淀」串成闭环的 AIOps 开源参考实现。
 
 单进程 Python 后端（SQLite / PostgreSQL + Alembic 迁移）+ 原生 JS 单页前端，一条命令启动。规则优先、模型可选；平台不保存生产凭据、不直连生产执行，所有动作走「白名单 + 预检 + 审批 + 外部执行通道 + 审计」。
 
@@ -29,7 +29,7 @@ cd backend && uvicorn app.main:app --host 127.0.0.1 --port 8081   # 打开 http:
 | --- | --- |
 | 事件中心 | 多监控源告警归一化、时间窗聚合、静默/抑制/相似聚类降噪、规则根因 + 置信度、证据链、表头排序、筛选、事件抽屉处置 |
 | 资产中心 / 资产拓扑 | 资产纳管（mock 或对接采集）、指标巡检与资产告警、与服务/集群的关系拓扑 |
-| 自愈中心 | 生成处置计划（白名单动作 + 风险/预检/回滚点）→ 审批 → 执行/回填 → 审计 |
+| 故障自愈（自愈中心） | 生成处置计划（白名单动作 + 风险/预检/回滚点）→ 审批 → 执行/回填 → 审计，支持风险分级与高危 IM 签名审批 |
 | 运维指令 | 模板化运维命令（低危直执 / 中危 UI 审批 / 高危 IM 签名审批）、预检、变更冻结窗口、执行记录、外部执行器 + 验签回调 |
 | 定时巡检 | 复用只读指令模板按周期巡检，超阈值自动生成事件 |
 | 告警质量 | 噪声排行、静默/维护窗口、规则热编辑与版本回滚、规则命中、误报反馈回流（自动调整置信度）、调优建议 |
