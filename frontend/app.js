@@ -901,7 +901,6 @@ function stepCount(s) { return (s || '').split(/\n/).filter((x) => x.trim()).len
 async function loadRunbooks() {
   try {
     state.runbooks = await jget('/runbooks');
-    const _nrb = $('navRunbooks'); if (_nrb) _nrb.textContent = state.runbooks.length;
     const _kbc = $('kb_rb_count'); if (_kbc) _kbc.textContent = state.runbooks.length ? '(' + state.runbooks.length + ')' : '';
     $('rb_meta').textContent = `共 ${state.runbooks.length} 条`;
     $('rb_rows').innerHTML = state.runbooks.length

@@ -1,0 +1,12 @@
+# gitleaks 配置：示例配置模板允许占位密钥名，其余按默认规则扫描
+[extend]
+useDefault = true
+
+[allowlist]
+description = "文档与示例配置中的空占位符"
+paths = [
+  '\.env\.example$'
+]
+regexes = [
+  '<your-[a-z-]+>'
+]

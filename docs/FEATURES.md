@@ -120,8 +120,8 @@ docker compose up -d --build
 ```bash
 NOTIFY_ENABLED=true
 NOTIFY_PROVIDER=feishu        # feishu | dingtalk | slack | webhook
-NOTIFY_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/<token>
-NOTIFY_SECRET=                # 飞书/钉钉机器人开启加签时填写
+NOTIFY_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/<your-hook-id>
+NOTIFY_SECRET=<your-signing-secret>  # 飞书/钉钉机器人加签密钥
 NOTIFY_MIN_SEVERITY=critical  # 低于该级别不推送
 ```
 
