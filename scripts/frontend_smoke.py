@@ -88,6 +88,10 @@ def main() -> None:
         page.locator("#kbTabs .tab[data-tab=runbooks]").click()
         page.wait_for_timeout(700)
         ok("knowledge.rb_tab", page.locator("#rb_rows tr").count() >= 1 and page.locator("#kb-tab-runbooks").is_visible())
+        page.locator("#kbTabs .tab[data-tab=ai]").click()
+        page.wait_for_timeout(400)
+        ok("knowledge.ai_tab", page.locator("#kb-tab-ai").is_visible() and page.locator("#kb_ai_q").count() == 1
+           and page.locator("#kb_ai_send").is_visible())
         page.goto(BASE + "/#runbooks", wait_until="networkidle")
         page.wait_for_timeout(700)
         ok("route.runbooks_redirect", page.evaluate("location.hash") == "#knowledge" and page.locator("#kb-tab-runbooks").is_visible())

@@ -70,8 +70,8 @@ def analyze_incident(incident: dict) -> dict:
         return {"available": True, "fallback": True, "reason": str(e)}
 
 
-def chat(system_prompt: str, user_prompt: str) -> dict:
-    """通用对话补全（OpenAI 兼容），未启用或失败返回 {"ok": False, ...}。"""
+def chat_messages(messages: list[dict], max_tokens: int | None = None) -> dict:
+    """通用多轮对话补全（OpenAI 兼容），未启用或失败返回 {"ok": False, ...}。"""
     if not is_available():
         return {"ok": False, "fallback": True, "reason": "LLM disabled"}
     cfg = llm_config.runtime_llm()
@@ -82,11 +82,10 @@ def chat(system_prompt: str, user_prompt: str) -> dict:
     body = {
         "model": cfg["model"],
         "temperature": 0.2,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
+        "messages": messages,
     }
+    if max_tokens:
+        body["max_tokens"] = int(max_tokens)
     try:
         with httpx.Client(timeout=cfg["timeout"]) as client:
             r = client.post(url, json=body, headers=headers)
@@ -95,3 +94,11 @@ def chat(system_prompt: str, user_prompt: str) -> dict:
         return {"ok": True, "fallback": False, "text": text}
     except Exception as e:
         return {"ok": False, "fallback": True, "reason": str(e)}
+
+
+def chat(system_prompt: str, user_prompt: str) -> dict:
+    """单轮对话补全（保留旧签名，内部走 chat_messages）。"""
+    return chat_messages([
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ])

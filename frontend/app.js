@@ -15,6 +15,11 @@ const state = {
   assetGroup: restoreFilter('assetGroup', ''),
   runbooks: [],
   editingRunbookId: null,
+  kbTab: 'search',
+  kbType: '',
+  kbResults: [],
+  kbAiMessages: [],
+  kbAiBusy: false,
   settings: null,
   view: 'incidents',
   silences: [],
@@ -234,7 +239,7 @@ function switchView(v, opts = {}) {
   if (v === 'ops') loadOps();
   if (v === 'sla') loadSla();
   if (v === 'inspections') loadInspections();
-  if (v === 'knowledge') { const tb = state.kbTab || 'search'; applyKbTab(tb); if (tb === 'runbooks') loadRunbooks(); else { loadKnowledge(); loadRunbooks().catch(() => {}); } }
+  if (v === 'knowledge') { const tb = state.kbTab || 'search'; applyKbTab(tb); if (tb === 'runbooks') loadRunbooks(); else if (tb === 'ai') { renderKbAi(); loadRunbooks().catch(() => {}); } else { loadKnowledge(); loadRunbooks().catch(() => {}); } }
   if (v === 'quality') loadQuality();
   if (v === 'trends') loadTrends();
   if (v === 'security') loadSecurity();
@@ -1033,11 +1038,13 @@ function loadAuditMore(reset) {
 }
 async function loadAudit() { return loadSettings(); }
 
+function _jsonText(v) {
+  if (v === null || v === undefined || v === '') return '';
+  try { return typeof v === 'string' ? v : JSON.stringify(v, null, 2); } catch { return String(v); }
+}
 function _jsonBlock(v) {
-  if (v === null || v === undefined || v === '') return '<div class="muted">-</div>';
-  let text = '';
-  try { text = typeof v === 'string' ? v : JSON.stringify(v, null, 2); } catch { text = String(v); }
-  return `<pre class="code" style="max-height:260px;overflow:auto">${esc(text)}</pre>`;
+  const text = _jsonText(v);
+  return text === '' ? '<div class="muted">-</div>' : `<pre class="code" style="max-height:260px;overflow:auto">${esc(text)}</pre>`;
 }
 
 function _simpleDiff(before, after) {
@@ -3053,17 +3060,19 @@ async function runDueInspections() {
 const KB_TYPE_LABEL = { runbook: ['Runbook', 'badge-resolved'], incident: ['历史事件', 'badge-warning'], report: ['AI 报告', 'badge-info'], ops_run: ['运维指令', 'badge-muted'] };
 const KB_TYPES = ['runbook', 'incident', 'report', 'ops_run'];
 function applyKbTab(name) {
-  state.kbTab = name === 'runbooks' ? 'runbooks' : 'search';
+  state.kbTab = ['search', 'ai', 'runbooks'].includes(name) ? name : 'search';
   document.querySelectorAll('#kbTabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === state.kbTab));
   document.querySelectorAll('#view-knowledge .tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'kb-tab-' + state.kbTab));
 }
 function switchKbTab(name) {
   applyKbTab(name);
   if (state.kbTab === 'runbooks') loadRunbooks();
+  else if (state.kbTab === 'ai') { renderKbAi(); setTimeout(() => { const el = $('kb_ai_q'); if (el) el.focus(); }, 40); }
   else setTimeout(() => { const el = $('kb_q'); if (el) el.focus(); }, 40);
 }
 function refreshKbTab() {
   if ((state.kbTab || 'search') === 'runbooks') loadRunbooks();
+  else if ((state.kbTab || 'search') === 'ai') renderKbAi();
   else loadKnowledge();
 }
 function openRunbooks() {
@@ -3119,6 +3128,72 @@ async function loadKnowledge() {
     renderKbTypes();
     renderKbResults();
   } catch (e) { $('kb_results').innerHTML = `<div class="muted">搜索失败：${esc(e.message || String(e))}</div>`; }
+}
+
+/* ---------------- 知识检索 · AI 问答 ---------------- */
+async function askKnowledgeAI() {
+  if (state.kbAiBusy) return;
+  const el = $('kb_ai_q');
+  const q = ((el && el.value) || '').trim();
+  if (!q) return;
+  state.kbAiBusy = true;
+  const msgs = state.kbAiMessages || (state.kbAiMessages = []);
+  const hist = msgs.slice(-6).map((m) => ({ role: m.role, content: m.content }));
+  msgs.push({ role: 'user', content: q });
+  if (el) el.value = '';
+  renderKbAi();
+  $('kb_ai_meta').textContent = 'AI 思考中…';
+  try {
+    const d = await jjson('/knowledge/chat', 'POST', { q, history: hist });
+    if (d && d.ok) {
+      msgs.push({ role: 'assistant', content: d.answer || '', citations: d.citations || [], engine: d.engine || '' });
+    } else {
+      msgs.push({ role: 'assistant', fallback: true,
+        content: '大模型暂不可用（' + ((d && d.reason) || '未知原因') + '），以下为知识库检索结果：',
+        results: (d && d.results) || [], citations: (d && d.citations) || [], engine: (d && d.engine) || '' });
+    }
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    const detail = msg.indexOf('503') >= 0 ? 'AI 问答未启用（需服务端 KB_AI_ENABLED=true）' : msg;
+    msgs.push({ role: 'assistant', content: '请求失败：' + detail, fallback: true });
+  }
+  state.kbAiBusy = false;
+  $('kb_ai_meta').textContent = '';
+  renderKbAi();
+}
+function clearKbAi() {
+  state.kbAiMessages = [];
+  renderKbAi();
+  const el = $('kb_ai_q'); if (el) el.focus();
+}
+function renderKbAi() {
+  const el = $('kb_ai_msgs');
+  if (!el) return;
+  const msgs = state.kbAiMessages || [];
+  if (!msgs.length) { el.innerHTML = '<div class="muted">输入问题后回车，例如：磁盘告警怎么处理</div>'; return; }
+  el.innerHTML = msgs.map((m) => {
+    if (m.role === 'user') {
+      return `<div class="change-card" style="margin-bottom:8px"><div class="top"><span class="name">你</span></div><div style="margin-top:4px;white-space:pre-wrap">${esc(m.content)}</div></div>`;
+    }
+    const cites = (m.citations || []).length
+      ? '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px">' + m.citations.map((c) => {
+          const mm = KB_TYPE_LABEL[c.type] || [c.type, 'badge-muted'];
+          const click = c.link === '#runbooks' ? 'openRunbooks()' : `location.hash='${esc(c.link)}'`;
+          return `<span class="chip clickable" title="${esc(c.title)}" onclick="${click}">[${c.index}] ${esc(mm[0])} · ${esc(String(c.title || '').slice(0, 22))}</span>`;
+        }).join('') + '</div>'
+      : '';
+    const fbResults = (m.fallback && (m.results || []).length)
+      ? '<div style="margin-top:8px">' + m.results.map((x) => {
+          const mm = KB_TYPE_LABEL[x.type] || [x.type, 'badge-muted'];
+          const click = x.link === '#runbooks' ? 'openRunbooks()' : `location.hash='${esc(x.link)}'`;
+          return `<div class="change-card" style="cursor:pointer;margin-top:6px" onclick="${click}"><div class="top"><span class="name">${esc(x.title)}</span><span class="badge ${mm[1]}">${esc(mm[0])}</span></div><div class="muted" style="font-size:12.5px;margin-top:4px">${esc(x.snippet || '')}</div></div>`;
+        }).join('') + '</div>'
+      : '';
+    const tag = m.fallback ? '<span class="badge badge-warning">检索降级</span>' : '<span class="badge badge-info">AI 回答</span>';
+    const engine = m.engine ? `<span class="muted" style="font-size:12px">${esc(m.engine)}</span>` : '';
+    return `<div class="change-card" style="margin-bottom:8px"><div class="top"><span class="name">AI</span>${tag}${engine}</div><div style="margin-top:4px;white-space:pre-wrap">${esc(m.content)}</div>${cites}${fbResults}</div>`;
+  }).join('');
+  el.scrollTop = el.scrollHeight;
 }
 
 /* ---------------- 周期运行报告 ---------------- */

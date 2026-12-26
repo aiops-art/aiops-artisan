@@ -383,6 +383,7 @@
         <div class="panel">
           <div class="tabs" id="kbTabs">
             <div class="tab active" data-tab="search" onclick="switchKbTab('search')">统一搜索</div>
+            <div class="tab" data-tab="ai" onclick="switchKbTab('ai')">AI 问答</div>
             <div class="tab" data-tab="runbooks" onclick="switchKbTab('runbooks')">Runbook 管理 <span class="muted" id="kb_rb_count"></span></div>
           </div>
           <div class="tab-panel active" id="kb-tab-search">
@@ -394,6 +395,18 @@
               </div>
               <div class="chips" id="kb_types" style="margin-bottom:10px"></div>
               <div id="kb_results"><div class="muted">输入关键词后回车搜索</div></div>
+            </div>
+          </div>
+          <div class="tab-panel" id="kb-tab-ai">
+            <div class="panel-head"><h3>AI 问答</h3><div class="panel-actions"><span class="muted" id="kb_ai_meta"></span></div></div>
+            <div class="panel-body">
+              <div class="muted" style="font-size:12.5px;margin-bottom:10px">基于知识库检索结果（Runbook / 历史事件 / AI 报告 / 运维指令）由大模型作答并标注引用来源；大模型不可用时自动降级为检索结果列表。</div>
+              <div id="kb_ai_msgs" style="max-height:440px;overflow:auto"><div class="muted">输入问题后回车，例如：磁盘告警怎么处理</div></div>
+              <div style="display:flex;gap:8px;margin-top:12px">
+                <input id="kb_ai_q" class="input" style="flex:1" placeholder="如：checkout OOM 怎么排查 / 支付超时怎么处理" onkeydown="if(event.key==='Enter')askKnowledgeAI()" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+                <button class="btn btn-primary" id="kb_ai_send" onclick="askKnowledgeAI()">提问</button>
+                <button class="btn" onclick="clearKbAi()">清空</button>
+              </div>
             </div>
           </div>
           <div class="tab-panel" id="kb-tab-runbooks">
@@ -1037,6 +1050,6 @@
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js?v=20261226u"></script>
+<script src="app.js?v=20261226w"></script>
 </body>
 </html>

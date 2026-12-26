@@ -1,6 +1,8 @@
 """运维闭环扩展模块路由：值班升级 / 变更窗口冻结 / SLO-SLA / 定时巡检 / 知识检索 / IM 快捷操作 / 周期报告。"""
 import html
 import json
+import threading
+import time
 import urllib.parse
 from datetime import datetime, timedelta
 
@@ -9,6 +11,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.db import get_db
 from app.core.security import audit, require_role
 from app.models.models import (ChangeWindow, EscalationPolicy, Incident, InspectionPlan, InspectionRun,
@@ -294,6 +297,55 @@ def run_due_inspections(db: Session = Depends(get_db)):
 @router.get("/knowledge/search")
 def knowledge_search(q: str = "", limit: int = Query(8, ge=1, le=50), db: Session = Depends(get_db)):
     return knowledge_service.search(db, q, limit)
+
+
+_KB_CHAT_HITS: dict[str, list[float]] = {}
+_KB_CHAT_LOCK = threading.Lock()
+
+
+def _kb_chat_rate_ok(ip: str) -> bool:
+    """知识库 AI 问答频控：每 IP 10 分钟内最多 kb_ai_max_per_10min 次。"""
+    now = time.time()
+    window = 600.0
+    limit = max(1, int(settings.kb_ai_max_per_10min))
+    with _KB_CHAT_LOCK:
+        arr = [t for t in _KB_CHAT_HITS.get(ip, []) if now - t < window]
+        if len(arr) >= limit:
+            _KB_CHAT_HITS[ip] = arr
+            return False
+        arr.append(now)
+        _KB_CHAT_HITS[ip] = arr
+        return True
+
+
+class KnowledgeChatIn(BaseModel):
+    q: str
+    history: list[dict] | None = None
+
+
+@router.post("/knowledge/chat", dependencies=[Depends(require_role("viewer"))])
+def knowledge_chat(body: KnowledgeChatIn, request: Request, db: Session = Depends(get_db)):
+    q = (body.q or "").strip()
+    if not q:
+        raise HTTPException(status_code=422, detail="q 不能为空")
+    if len(q) > 500:
+        raise HTTPException(status_code=422, detail="q 最长 500 字")
+    history = (body.history or [])[-10:]
+    if not settings.kb_ai_enabled:
+        raise HTTPException(status_code=503, detail="AI 问答未启用（KB_AI_ENABLED=false）")
+    ip = (request.headers.get("x-real-ip") or (request.client.host if request.client else "") or "").strip()
+    if not _kb_chat_rate_ok(ip):
+        try:
+            audit("knowledge.chat_rate_limited", ip, detail=f"q={q[:60]}")
+        except Exception:
+            pass
+        raise HTTPException(status_code=429, detail="AI 问答请求过于频繁，请稍后再试")
+    r = knowledge_service.answer(db, q, history)
+    try:
+        audit("knowledge.chat", "", detail=f"ok={r.get('ok')} citations={len(r.get('citations') or [])} q={q[:60]}")
+    except Exception:
+        pass
+    return r
 
 
 # ================= IM 快捷操作（双向交互） =================

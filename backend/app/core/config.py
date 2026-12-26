@@ -109,6 +109,9 @@ class Settings(BaseSettings):
 
     # 资产纳管（云资产管理模块）：mock 扫描区域与首启自动纳管
     asset_regions: str = "cn-hangzhou"
+    # 知识检索 AI 问答（RAG）：总开关 + 每 IP 频控（10 分钟窗口，超限 429）
+    kb_ai_enabled: bool = False
+    kb_ai_max_per_10min: int = 20
     access_log_path: str = "/var/log/nginx/artisan-access.log"  # nginx 访问日志路径（访问统计用）
     traffic_exclude_ips: str = ""        # 访问统计排除的 IP（逗号分隔，如自测/办公出口 IP）
     asset_demo_seed: bool = True

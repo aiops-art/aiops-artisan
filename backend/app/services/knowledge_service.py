@@ -6,6 +6,7 @@ from collections import Counter
 from sqlalchemy.orm import Session
 
 from app.models.models import AIReport, Incident, OpsRun, Runbook
+from app.services import llm_adapter
 
 _EN_RE = re.compile(r"[a-z0-9_]+")
 _ZH_RE = re.compile(r"[\u4e00-\u9fff]+")
@@ -91,3 +92,73 @@ def search(db: Session, q: str, limit: int = 8) -> dict:
         results.append({"type": d["type"], "id": d["id"], "title": d["title"], "link": d["link"],
                         "service": d["service"], "score": round(score, 3), "snippet": _snippet(d["text"], set(qset))})
     return {"query": q, "total": len(scored), "results": results, "engine": "lexical-bm25 (中文二元分词)"}
+
+
+# ---------------- AI 问答（RAG：检索 top 文档 → 拼上下文 → LLM） ----------------
+KB_AI_SYSTEM_PROMPT = (
+    "你是运维知识助手，只能依据【资料】回答用户问题。"
+    "回答要求：先给结论，再给要点/步骤；引用资料时用 [1][2] 标注资料编号。"
+    "资料里没有的内容直接说明「知识库中没有相关资料」，不要编造，也不要给资料外的事实。"
+)
+_AI_MAX_DOC_CHARS = 1200
+_AI_MAX_CONTEXT_CHARS = 6000
+_AI_MAX_HISTORY_TURNS = 3
+
+
+def _clean_history(history: list[dict] | None, max_chars: int = 1000) -> list[dict]:
+    """只保留最近 N 轮 user/assistant 纯文本（先丢弃非法 role，再取最近 N 轮）。"""
+    if not history:
+        return []
+    valid: list[dict] = []
+    for m in history:
+        if not isinstance(m, dict):
+            continue
+        role = m.get("role")
+        content = str(m.get("content") or "").strip()
+        if role not in ("user", "assistant") or not content:
+            continue
+        valid.append({"role": role, "content": content[:max_chars]})
+    return valid[-(_AI_MAX_HISTORY_TURNS * 2):]
+
+
+def answer(db: Session, q: str, history: list[dict] | None = None, limit: int = 6) -> dict:
+    """基于知识库检索结果回答：返回 answer + citations（引用来源）；LLM 不可用时降级返回检索结果。"""
+    q = (q or "").strip()
+    if not q:
+        return {"ok": False, "fallback": True, "reason": "empty query",
+                "answer": "", "citations": [], "results": [], "engine": "none"}
+    res = search(db, q, limit)
+    results = res.get("results") or []
+    if not results:
+        return {"ok": True, "fallback": False, "answer": "知识库中没有找到与该问题相关的资料。",
+                "citations": [], "results": [], "engine": "llm + bm25"}
+    docs = {(d["type"], d["id"]): d for d in build_docs(db)}
+    citations: list[dict] = []
+    blocks: list[str] = []
+    total = 0
+    for r in results:
+        d = docs.get((r["type"], r["id"])) or {}
+        text = (d.get("text") or r.get("snippet") or "").strip()
+        if len(text) > _AI_MAX_DOC_CHARS:
+            text = text[:_AI_MAX_DOC_CHARS] + "…"
+        if total + len(text) > _AI_MAX_CONTEXT_CHARS:
+            remaining = _AI_MAX_CONTEXT_CHARS - total
+            if remaining < 80:
+                break
+            text = text[:remaining] + "…"
+        total += len(text)
+        idx = len(citations) + 1
+        blocks.append(f"[{idx}]（{r.get('type')}）{r.get('title')}\n{text}")
+        citations.append({"index": idx, "type": r.get("type"), "id": r.get("id"), "title": r.get("title"),
+                          "link": r.get("link"), "service": r.get("service", ""),
+                          "snippet": r.get("snippet", "")})
+    context = "\n\n".join(blocks)
+    messages = [{"role": "system", "content": KB_AI_SYSTEM_PROMPT}]
+    messages += _clean_history(history)
+    messages.append({"role": "user", "content": f"【资料】\n{context}\n\n【问题】\n{q}"})
+    llm = llm_adapter.chat_messages(messages, max_tokens=900)
+    if not llm.get("ok"):
+        return {"ok": False, "fallback": True, "reason": llm.get("reason") or "llm unavailable",
+                "answer": "", "citations": citations, "results": results, "engine": "bm25 fallback"}
+    return {"ok": True, "fallback": False, "answer": (llm.get("text") or "").strip(),
+            "citations": citations, "results": results, "engine": "llm + bm25"}
