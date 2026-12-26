@@ -384,7 +384,6 @@
           <div class="tabs" id="kbTabs">
             <div class="tab active" data-tab="search" onclick="switchKbTab('search')">统一搜索</div>
             <div class="tab" data-tab="ai" onclick="switchKbTab('ai')">AI 问答</div>
-            <div class="tab" data-tab="runbooks" onclick="switchKbTab('runbooks')">Runbook 管理 <span class="muted" id="kb_rb_count"></span></div>
           </div>
           <div class="tab-panel active" id="kb-tab-search">
             <div class="panel-head"><h3>搜索知识库</h3><div class="panel-actions"><span class="muted" id="kb_meta"></span></div></div>
@@ -409,25 +408,25 @@
               </div>
             </div>
           </div>
-          <div class="tab-panel" id="kb-tab-runbooks">
-            <div class="panel-head">
-              <h3>已配置 Runbook</h3>
-              <div class="panel-actions">
-                <span class="meta" id="rb_meta">-</span>
-                <button class="btn btn-primary btn-sm" onclick="showRunbookModal()"><svg class="icon icon-sm"><use href="#i-plus"/></svg>新建 Runbook</button>
-              </div>
+        </div>
+        <div class="panel" id="kb-tab-runbooks">
+          <div class="panel-head">
+            <h3>Runbook 管理 <span class="muted" id="kb_rb_count"></span></h3>
+            <div class="panel-actions">
+              <span class="meta" id="rb_meta">-</span>
+              <button class="btn btn-primary btn-sm" onclick="showRunbookModal()"><svg class="icon icon-sm"><use href="#i-plus"/></svg>新建 Runbook</button>
             </div>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th style="width:56px">ID</th><th>名称</th><th>适用服务</th><th>症状关键词</th><th style="width:70px">步骤</th><th style="width:120px"></th></tr></thead>
-                <tbody id="rb_rows"><tr><td colspan="6"><div class="empty"><div class="big">加载中...</div></div></td></tr></tbody>
-              </table>
-            </div>
-            <div class="panel-head" style="border-top:1px solid var(--line)"><h3>步骤预览</h3></div>
-            <div class="panel-body">
-              <pre class="code" id="rb_preview">选择一行查看步骤</pre>
-              <div style="margin-top:12px"><div class="meta" style="margin-bottom:6px">版本历史（回滚）</div><div id="rb_versions" class="muted">选择 Runbook 查看版本</div></div>
-            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th style="width:56px">ID</th><th>名称</th><th>适用服务</th><th>症状关键词</th><th style="width:70px">步骤</th><th style="width:120px"></th></tr></thead>
+              <tbody id="rb_rows"><tr><td colspan="6"><div class="empty"><div class="big">加载中...</div></div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="panel-head" style="border-top:1px solid var(--line)"><h3>步骤预览</h3></div>
+          <div class="panel-body">
+            <pre class="code" id="rb_preview">选择一行查看步骤</pre>
+            <div style="margin-top:12px"><div class="meta" style="margin-bottom:6px">版本历史（回滚）</div><div id="rb_versions" class="muted">选择 Runbook 查看版本</div></div>
           </div>
         </div>
       </section>
@@ -1050,6 +1049,6 @@
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js?v=20261226w"></script>
+<script src="app.js?v=20261226x"></script>
 </body>
 </html>

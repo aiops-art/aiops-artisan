@@ -239,7 +239,7 @@ function switchView(v, opts = {}) {
   if (v === 'ops') loadOps();
   if (v === 'sla') loadSla();
   if (v === 'inspections') loadInspections();
-  if (v === 'knowledge') { const tb = state.kbTab || 'search'; applyKbTab(tb); if (tb === 'runbooks') loadRunbooks(); else if (tb === 'ai') { renderKbAi(); loadRunbooks().catch(() => {}); } else { loadKnowledge(); loadRunbooks().catch(() => {}); } }
+  if (v === 'knowledge') { const tb = state.kbTab || 'search'; applyKbTab(tb); if (tb === 'ai') renderKbAi(); else loadKnowledge(); loadRunbooks().catch(() => {}); }
   if (v === 'quality') loadQuality();
   if (v === 'trends') loadTrends();
   if (v === 'security') loadSecurity();
@@ -2274,7 +2274,7 @@ function applyRoute() {
     history.replaceState(null, '', '#knowledge');
     state.kbTab = 'search';
     switchView('knowledge', { skipHash: true });
-    switchKbTab('runbooks');
+    setTimeout(scrollToRunbooks, 80);
     return;
   }
   const v = VALID_VIEWS.includes(view) ? view : 'incidents';
@@ -3060,24 +3060,29 @@ async function runDueInspections() {
 const KB_TYPE_LABEL = { runbook: ['Runbook', 'badge-resolved'], incident: ['历史事件', 'badge-warning'], report: ['AI 报告', 'badge-info'], ops_run: ['运维指令', 'badge-muted'] };
 const KB_TYPES = ['runbook', 'incident', 'report', 'ops_run'];
 function applyKbTab(name) {
-  state.kbTab = ['search', 'ai', 'runbooks'].includes(name) ? name : 'search';
+  state.kbTab = ['search', 'ai'].includes(name) ? name : 'search';
   document.querySelectorAll('#kbTabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === state.kbTab));
   document.querySelectorAll('#view-knowledge .tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'kb-tab-' + state.kbTab));
 }
+function scrollToRunbooks() {
+  const el = $('kb-tab-runbooks');
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 function switchKbTab(name) {
+  if (name === 'runbooks') { scrollToRunbooks(); return; }
   applyKbTab(name);
-  if (state.kbTab === 'runbooks') loadRunbooks();
-  else if (state.kbTab === 'ai') { renderKbAi(); setTimeout(() => { const el = $('kb_ai_q'); if (el) el.focus(); }, 40); }
+  if (state.kbTab === 'ai') { renderKbAi(); setTimeout(() => { const el = $('kb_ai_q'); if (el) el.focus(); }, 40); }
   else setTimeout(() => { const el = $('kb_q'); if (el) el.focus(); }, 40);
 }
 function refreshKbTab() {
-  if ((state.kbTab || 'search') === 'runbooks') loadRunbooks();
-  else if ((state.kbTab || 'search') === 'ai') renderKbAi();
+  loadRunbooks().catch(() => {});
+  if ((state.kbTab || 'search') === 'ai') renderKbAi();
   else loadKnowledge();
 }
 function openRunbooks() {
   switchView('knowledge');
-  switchKbTab('runbooks');
+  loadRunbooks().catch(() => {});
+  setTimeout(scrollToRunbooks, 80);
 }
 function openKnowledge() {
   state.kbTab = 'search';
