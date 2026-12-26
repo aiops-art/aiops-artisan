@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AIOps Artisan 智能运维平台</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e8703a'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-size='14' font-weight='800' fill='%230b0f16'%3EAA%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="app.css?v=20261226r" />
+  <link rel="stylesheet" href="app.css?v=20261226s" />
 </head>
 <body>
 <div class="login-screen" id="loginScreen">
@@ -332,27 +332,27 @@
 
       <section class="view" id="view-sla">
         <div class="page-head">
-          <div><h1>SLA 与 SLO</h1><p>SLO 目标达成、SLA 达成率、错误预算与燃烧率（按服务 / 目标口径，可用性按事件未解决时长估算）。按天走势（事件量 / 告警量 / MTTR）在「历史趋势」查看。</p></div>
+          <div><h1>SLA 与 SLO</h1><p>SLO 目标达成、SLA 达成率、错误预算与燃烧率（近 30 天，可用性按事件未解决时长估算）。</p></div>
           <div class="page-actions">
-            <button class="btn" onclick="switchView('trends')">按天趋势 →</button>
+            <button class="btn btn-primary" onclick="openSloModal()">新增 SLO</button>
             <a class="btn" href="/api/sla/export?days=30" target="_blank" rel="noopener">导出 CSV</a>
             <button class="btn" onclick="loadSla()"><svg class="icon icon-sm"><use href="#i-refresh"/></svg>刷新</button>
-            <button class="btn btn-primary" onclick="openSloModal()">新增 SLO</button>
+            <button class="btn" onclick="switchView('trends')">按天趋势 →</button>
           </div>
         </div>
         <div class="kpis" style="margin-bottom:16px">
           <div class="kpi"><div class="kpi-label">整体可用性</div><div class="kpi-value" id="sla_avail">-</div><div class="kpi-sub" id="sla_avail_sub">-</div></div>
-          <div class="kpi"><div class="kpi-label">SLO 目标</div><div class="kpi-value" id="sla_slo_ok">-</div><div class="kpi-sub" id="sla_slo_ok_sub">-</div></div>
+          <div class="kpi"><div class="kpi-label">SLO 达标</div><div class="kpi-value" id="sla_slo_ok">-</div><div class="kpi-sub" id="sla_slo_ok_sub">-</div></div>
           <div class="kpi"><div class="kpi-label">SLA 达成率</div><div class="kpi-value" id="sla_compliance">-</div><div class="kpi-sub" id="sla_compliance_sub">-</div></div>
           <div class="kpi"><div class="kpi-label">错误预算剩余</div><div class="kpi-value" id="sla_budget">-</div><div class="kpi-sub" id="sla_budget_sub">-</div></div>
         </div>
         <div class="panel" style="margin-bottom:16px">
           <div class="panel-head"><h3>SLO 目标达成</h3><div class="panel-actions"><span class="muted" id="sla_slo_meta"></span></div></div>
-          <div class="table-wrap"><table><thead><tr><th>SLO</th><th>服务</th><th>可用性 / 目标</th><th>MTTA / 目标</th><th>MTTR / 目标</th><th>SLA 达成率</th><th>错误预算剩余</th><th>燃烧率</th><th>状态</th><th></th></tr></thead><tbody id="sla_slos"></tbody></table></div>
+          <div class="panel-body" id="sla_slos"></div>
         </div>
         <div class="panel">
-          <div class="panel-head"><h3>服务维度 SLA 统计（近 30 天）</h3></div>
-          <div class="table-wrap"><table><thead><tr><th>服务</th><th>事件 / 已解决</th><th>MTTA</th><th>MTTR</th><th>可用性</th><th>SLA 达成率</th><th>错误预算剩余</th><th>燃烧率</th></tr></thead><tbody id="sla_services"></tbody></table></div>
+          <div class="panel-head"><h3>服务维度 SLA 统计（近 30 天）</h3><div class="panel-actions"><span class="muted" id="sla_svc_meta"></span></div></div>
+          <div class="table-wrap"><table><thead><tr><th>服务</th><th>事件 / 已解决</th><th>MTTA</th><th>MTTR</th><th style="width:230px">可用性</th></tr></thead><tbody id="sla_services"></tbody></table></div>
         </div>
       </section>
 
@@ -1051,6 +1051,6 @@
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js?v=20261226y"></script>
+<script src="app.js?v=20261226z"></script>
 </body>
 </html>

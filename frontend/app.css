@@ -903,3 +903,24 @@ th.sortable .sort-ind { display: inline-block; width: 10px; margin-left: 4px; fo
 .login-divider span { padding: 0 8px; }
 .login-input { width: 100%; height: 42px; margin-bottom: 10px; box-sizing: border-box; background: #0b0f16; border: 1px solid #30363d; color: #e6edf3; border-radius: 8px; padding: 0 12px; font-size: 14px; }
 .login-input:focus { outline: none; border-color: #dc5e28; }
+
+/* SLA / SLO 页：SLO 卡片 + 指标小格 + 可用性迷你条 */
+.sla-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 14px 16px; }
+.sla-card + .sla-card { margin-top: 10px; }
+.sla-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.sla-card-head .name { font-weight: 600; font-size: 14px; }
+.sla-card-head .spacer { flex: 1; }
+.sla-card-head .svc { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.sla-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.sla-metric { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); padding: 10px 12px; min-width: 0; }
+.sla-metric .lbl { font-size: 12px; color: var(--muted); }
+.sla-metric .val { margin-top: 4px; font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sla-metric .tgt { margin-top: 2px; font-size: 11.5px; color: var(--muted); }
+.sla-metric.crit .val { color: var(--crit); }
+.sla-metric.warn .val { color: var(--warn); }
+.sla-metric.ok .val { color: var(--ok); }
+.sla-bar { display: inline-block; width: 110px; height: 6px; margin-right: 8px; vertical-align: middle; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+.sla-bar > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--info), var(--ok)); }
+@media (max-width: 900px) {
+  .sla-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

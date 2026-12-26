@@ -2939,34 +2939,61 @@ function slaStatusBadge(st) {
 }
 function _min(v) { return v == null ? '-' : (Math.round(v * 10) / 10) + ' 分钟'; }
 function _pct(v) { return v == null ? '-' : v + '%'; }
+function _pct1(v) { return v == null ? '-' : (Math.round(v * 10) / 10) + '%'; }
+function _burn(v) { return v == null ? '-' : (Math.round(v * 10) / 10) + '×'; }
 async function loadSla() {
   try {
     const d = await jget('/sla/overview?days=30');
     const o = d.overall;
-    $('sla_avail').textContent = _pct(o.availability_pct);
-    $('sla_avail_sub').textContent = `目标 ≥${o.availability_target_pct}% · 事件 ${o.incidents}`;
+    $('sla_avail').textContent = _pct1(o.availability_pct);
+    $('sla_avail_sub').textContent = `目标 ≥${o.availability_target_pct}% · ${o.incidents} 个事件`;
     const slos = d.slos || [];
     const okSlos = slos.filter((x) => x.status === 'ok').length;
+    const breached = slos.filter((x) => x.status === 'breached').length;
+    const atRisk = slos.filter((x) => x.status === 'at_risk').length;
     $('sla_slo_ok').textContent = slos.length ? `${okSlos} / ${slos.length}` : '-';
-    $('sla_slo_ok_sub').textContent = slos.length ? (okSlos === slos.length ? '全部达标' : `${slos.length - okSlos} 个需关注`) : '未配置 SLO';
-    $('sla_compliance').textContent = _pct(o.sla_compliance_pct);
-    $('sla_compliance_sub').textContent = `达标 ${o.sla_within || 0} / ${o.incidents}`;
-    $('sla_budget').textContent = _pct(o.budget_remaining_pct);
-    $('sla_budget_sub').textContent = `燃烧率 ${o.burn_rate} · 已用 ${o.budget_consumed_minutes}m / ${o.budget_minutes}m`;
-    $('sla_slo_meta').textContent = `共 ${(d.slos || []).length} 个 SLO`;
-    $('sla_slos').innerHTML = (d.slos || []).length ? d.slos.map((s) => `<tr>
-      <td><strong>${esc(s.name)}</strong></td><td class="mono">${esc(s.service)}</td>
-      <td>${_pct(s.availability_pct)} <span class="muted">/ ${s.availability_target_pct}%</span></td>
-      <td>${_min(s.mtta_avg_min)} <span class="muted">/ ${s.mtta_target_min}m</span></td>
-      <td>${_min(s.mttr_avg_min)} <span class="muted">/ ${s.mttr_target_min}m</span></td>
-      <td>${_pct(s.sla_compliance_pct)}</td><td>${_pct(s.budget_remaining_pct)}</td><td>${s.burn_rate}</td>
-      <td>${slaStatusBadge(s.status)}</td><td><button class="btn btn-sm" onclick="delSlo(${s.id})">删除</button></td></tr>`).join('')
-      : '<tr><td colspan="10" class="muted" style="text-align:center;padding:18px">暂无 SLO，点右上角「新增 SLO」创建</td></tr>';
-    $('sla_services').innerHTML = (d.services || []).length ? d.services.map((s) => `<tr>
-      <td><strong>${esc(s.service)}</strong></td><td>${s.incidents} / ${s.resolved}</td>
-      <td>${_min(s.mtta_avg_min)}</td><td>${_min(s.mttr_avg_min)}</td><td>${_pct(s.availability_pct)}</td>
-      <td>${_pct(s.sla_compliance_pct)}</td><td>${_pct(s.budget_remaining_pct)}</td><td>${s.burn_rate}</td></tr>`).join('')
-      : '<tr><td colspan="8" class="muted" style="text-align:center;padding:18px">窗口内无事件</td></tr>';
+    $('sla_slo_ok_sub').textContent = slos.length
+      ? (okSlos === slos.length ? '全部达标'
+        : [breached ? `违约 ${breached}` : '', atRisk ? `风险 ${atRisk}` : ''].filter(Boolean).join(' · '))
+      : '未配置 SLO';
+    $('sla_compliance').textContent = _pct1(o.sla_compliance_pct);
+    $('sla_compliance_sub').textContent = `达标 ${o.sla_within || 0} / ${o.incidents} 个事件`;
+    $('sla_budget').textContent = _pct1(o.budget_remaining_pct);
+    $('sla_budget_sub').textContent = `燃烧率 ${_burn(o.burn_rate)} · 已用 ${Math.round(o.budget_consumed_minutes || 0)}/${Math.round(o.budget_minutes || 0)} 分钟`;
+    $('sla_slo_meta').textContent = slos.length ? `共 ${slos.length} 个 SLO` : '';
+    const slaMetric = (lbl, val, tgt, cls) => `<div class="sla-metric ${cls || ''}"><div class="lbl">${lbl}</div><div class="val">${val}</div><div class="tgt">${tgt}</div></div>`;
+    $('sla_slos').innerHTML = slos.length ? slos.map((s) => {
+      const availOk = s.availability_pct >= s.availability_target_pct;
+      const burnCls = s.burn_rate >= 1 ? 'crit' : (s.burn_rate >= 0.75 ? 'warn' : 'ok');
+      const svcLabel = (!s.service || s.service === '*') ? '全部服务' : s.service;
+      return `<div class="sla-card">
+        <div class="sla-card-head">
+          <span class="name">${esc(s.name)}</span>
+          <span class="svc">${esc(svcLabel)} · 窗口 ${s.window_days || 30} 天</span>
+          <span class="spacer"></span>
+          ${slaStatusBadge(s.status)}
+          <button class="btn btn-sm" onclick="delSlo(${s.id})">删除</button>
+        </div>
+        <div class="sla-metrics">
+          ${slaMetric('可用性', _pct1(s.availability_pct), `目标 ≥${s.availability_target_pct}%`, availOk ? 'ok' : 'crit')}
+          ${slaMetric('MTTA', _min(s.mtta_avg_min), `目标 ≤${s.mtta_target_min} 分钟`, s.mtta_avg_min != null && s.mtta_avg_min <= s.mtta_target_min ? 'ok' : '')}
+          ${slaMetric('MTTR', _min(s.mttr_avg_min), `目标 ≤${s.mttr_target_min} 分钟`, s.mttr_avg_min != null && s.mttr_avg_min <= s.mttr_target_min ? 'ok' : '')}
+          ${slaMetric('SLA 达成率', _pct1(s.sla_compliance_pct), `达标 ${s.sla_within || 0} / ${s.incidents} 个事件`, '')}
+          ${slaMetric('错误预算', _pct1(s.budget_remaining_pct), `燃烧率 ${_burn(s.burn_rate)}`, burnCls)}
+        </div>
+      </div>`;
+    }).join('') : '<div class="empty"><div class="big">暂无 SLO</div><div class="hint">点右上角「新增 SLO」设置可用性 / MTTA / MTTR 目标</div></div>';
+    const svcs = d.services || [];
+    $('sla_svc_meta').textContent = svcs.length ? `共 ${svcs.length} 个服务` : '';
+    $('sla_services').innerHTML = svcs.length ? svcs.map((s) => {
+      const bar = Math.max(0, Math.min(100, Number(s.availability_pct) || 0));
+      return `<tr>
+      <td><strong>${esc(s.service)}</strong>${s.target_source === 'slo' ? ' <span class="badge badge-info">有 SLO</span>' : ''}</td>
+      <td>${s.incidents} / ${s.resolved}</td>
+      <td>${_min(s.mtta_avg_min)}</td>
+      <td>${_min(s.mttr_avg_min)}</td>
+      <td><span class="sla-bar"><i style="width:${bar}%"></i></span>${_pct1(s.availability_pct)}</td></tr>`;
+    }).join('') : '<tr><td colspan="5" class="muted" style="text-align:center;padding:18px">窗口内无事件</td></tr>';
   } catch (e) { toast('加载 SLA 失败: ' + (e.message || e), true); }
 }
 function openSloModal() { $('slo_name').value = ''; $('slo_service').value = '*'; $('slo_target').value = '99.9'; $('slo_mtta').value = '5'; $('slo_mttr').value = '30'; $('slo_days').value = '30'; $('sloModal').classList.add('show'); }
