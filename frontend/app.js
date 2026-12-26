@@ -20,6 +20,7 @@ const state = {
   kbResults: [],
   kbAiMessages: [],
   kbAiBusy: false,
+  kbRbOpen: false,
   settings: null,
   view: 'incidents',
   silences: [],
@@ -3064,7 +3065,17 @@ function applyKbTab(name) {
   document.querySelectorAll('#kbTabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === state.kbTab));
   document.querySelectorAll('#view-knowledge .tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'kb-tab-' + state.kbTab));
 }
+function toggleKbRunbooks(force) {
+  const on = typeof force === 'boolean' ? force : !state.kbRbOpen;
+  state.kbRbOpen = on;
+  const body = $('kb_rb_body');
+  if (body) body.style.display = on ? '' : 'none';
+  const c = $('kb_rb_caret');
+  if (c) c.textContent = on ? '▾' : '▸';
+  if (on) loadRunbooks().catch(() => {});
+}
 function scrollToRunbooks() {
+  toggleKbRunbooks(true);
   const el = $('kb-tab-runbooks');
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }

@@ -85,8 +85,11 @@ def main() -> None:
         ok("settings.sso_form", page.locator("#sso_authorize_url").count() == 1 and page.locator("#sso_cfg_badge").count() == 1)
         page.goto(BASE + "/#knowledge", wait_until="networkidle")
         page.wait_for_timeout(700)
-        ok("knowledge.rb_section", page.locator("#rb_rows tr").count() >= 1 and page.locator("#kb-tab-runbooks").is_visible()
-           and page.locator("#kb-tab-search").is_visible())
+        ok("knowledge.rb_collapsed", page.locator("#kb-tab-runbooks").is_visible() and page.locator("#kb-tab-search").is_visible()
+           and not page.locator("#kb_rb_body").is_visible())
+        page.locator("#kb-tab-runbooks .panel-head").first.click()
+        page.wait_for_timeout(600)
+        ok("knowledge.rb_expand", page.locator("#kb_rb_body").is_visible() and page.locator("#rb_rows tr").count() >= 1)
         page.locator("#kbTabs .tab[data-tab=ai]").click()
         page.wait_for_timeout(400)
         ok("knowledge.ai_tab", page.locator("#kb-tab-ai").is_visible() and page.locator("#kb_ai_q").count() == 1
