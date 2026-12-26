@@ -316,8 +316,8 @@ cd backend && python3 tests/test_auth.py
 - **知识库 AI 问答（RAG）**（`knowledge_service.answer` + `POST /api/knowledge/chat`）：检索 top 文档拼上下文调 LLM（`llm_adapter.chat_messages`，复用后台 LLM 配置），返回 `answer` + `citations`（来源编号/类型/链接）+ `results`；支持最多 3 轮 history（非法 role 丢弃、单条截断 1000 字）；LLM 未启用/失败自动降级 `{ok:false, fallback:true, results:[...]}`（HTTP 200）；`KB_AI_ENABLED` 总开关（默认关，未启用 503）、每 IP 10 分钟 `KB_AI_MAX_PER_10MIN`（默认 20）限流 429 + nginx `artisan_ai` 限速（10r/m burst 3）；前端「知识检索 → AI 问答」tab（多轮消息、引用 chips、降级展示检索结果）；审计 `knowledge.chat` / `knowledge.chat_rate_limited`
 - **IM 快捷操作（双向交互）**（`im_service.py`）：`GET /api/incidents/{id}/im-links` 生成 HMAC 签名链接（ns=im-action，24h，ack/resolve）；`GET/POST /api/incidents/{id}/im-action(/confirm)` 为两步确认页（填操作人）→ ack 写 `incident acknowledged via IM` 证据 / resolve 走稳定收敛与复盘沉淀；审计 `incident.im_ack|im_resolve`
 - **周期运行报告**（`report_service.py`）：`GET /api/reports/periodic?days=7` Markdown + stats（SLO/SLA、事件、指令、巡检、审计、风险建议）；`GET /api/reports/periodic/export?days=7&format=pdf|md`（PDF 用 reportlab + STSong-Light，需 `pip install --user reportlab`）
-- 前端：导航新增「值班调度」「SLA 与 SLO」「定时巡检」「知识检索」；自愈中心顶部新增「变更窗口与发布冻结」面板；AI 报告页新增「周期运行报告」弹窗（PDF/Markdown 下载）
-- 测试：`tests/test_modules.py` 50 项；全量 19 套 603 项 + 前端冒烟 32 项
+- 前端：导航新增「值班调度」「SLA 与 SLO」「定时巡检」「知识检索」；自愈中心顶部新增「变更窗口与发布冻结」面板；AI 报告页新增「周期运行报告」弹窗（PDF/Markdown 下载）。知识检索页 tabs 为「统一搜索 | AI 问答」，Runbook 管理为页面下方默认收起的折叠区块（点击标题栏展开，搜索结果 / AI 引用 / `#runbooks` 旧链接自动展开并滚动）；SLA 与 SLO 页为 KPI 四卡 + SLO 卡片（可用性 / MTTA / MTTR / SLA 达成率 / 错误预算 5 个指标小格）+ 服务维度 5 列表（可用性带迷你条）
+- 测试：`tests/test_modules.py` 59 项；全量 `backend/tests/test_*.py` 25 套（`bash scripts/run_tests.sh` 一键回归，含 PG 集成 `test_pg_integration.py`，无 `PG_TEST_URL` 时 SKIP）+ 前端静态检查 + 冒烟 `scripts/frontend_smoke.py`（Playwright，`WITH_SMOKE=1`）
 
 
 ## 补齐项（体验/安全/运维缝隙）
@@ -344,4 +344,4 @@ cd backend && python3 tests/test_auth.py
 - **事件重开冷却**：`INCIDENT_REOPEN_COOLDOWN_MINUTES`（默认 5）内同源复发重开原事件并写「事件重开」证据，超时新建
 - **预检真实探测**：`OPS_PRECHECK_PROBE=true` 时 ssh 模板做 TCP 可达探测，失败 400「预检未通过」；`OPS_SSH_PROBE_PORT` 默认 22；关闭时标注“仅格式校验”
 - **其它**：IM 链接接口校验事件存在/静默（404/400）；后台巡检/升级循环加非阻塞锁避免重叠；前端深链不存在事件（404）提示并关闭抽屉；401/403 审计 `auth.unauthorized`
-- 测试：全量 19 套 628 项 + 前端冒烟 31 项
+- 测试：全量 `backend/tests/test_*.py` 25 套（`bash scripts/run_tests.sh`）+ 前端冒烟 `scripts/frontend_smoke.py`
